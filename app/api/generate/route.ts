@@ -1,8 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextRequest, NextResponse } from "next/server";
 import { withSecurity, safeLog } from "@/lib/security";
 import { activePrompt } from "@/lib/prompts";
+import { getModel } from "@/lib/models";
 import sharp from "sharp";
+
+const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const google = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY ?? "");
 
 const API_IMAGE_LIMIT_BYTES = 4 * 1024 * 1024;
 
@@ -15,7 +22,6 @@ async function ensureWithinLimit(
     return { base64, mediaType };
   }
 
-  // Server-side fallback resize using Sharp
   const buffer = Buffer.from(base64, "base64");
   const resized = await sharp(buffer)
     .resize({ width: 1200, withoutEnlargement: true })
@@ -26,7 +32,6 @@ async function ensureWithinLimit(
   const resizedSize = Math.ceil(resizedBase64.length * 0.75);
 
   if (resizedSize > API_IMAGE_LIMIT_BYTES) {
-    // If still over after resize, try again at 800px
     const smaller = await sharp(buffer)
       .resize({ width: 800, withoutEnlargement: true })
       .png()
@@ -37,11 +42,94 @@ async function ensureWithinLimit(
   return { base64: resizedBase64, mediaType: "image/png" };
 }
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+type ContentBlock = {
+  text?: string;
+  imageBase64?: string;
+  imageMediaType?: string;
+};
+
+async function callModel(
+  modelId: string,
+  content: ContentBlock[],
+  maxTokens: number
+): Promise<string> {
+  const model = getModel(modelId);
+
+  if (model.provider === "anthropic") {
+    const anthropicContent: Anthropic.MessageParam["content"] = content.map((c) => {
+      if (c.imageBase64) {
+        return {
+          type: "image" as const,
+          source: {
+            type: "base64" as const,
+            media_type: c.imageMediaType as "image/png" | "image/jpeg" | "image/webp",
+            data: c.imageBase64,
+          },
+        };
+      }
+      return { type: "text" as const, text: c.text ?? "" };
+    });
+
+    const response = await anthropic.messages.create({
+      model: modelId,
+      max_tokens: maxTokens,
+      messages: [{ role: "user", content: anthropicContent }],
+    });
+
+    return response.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b as Anthropic.TextBlock).text)
+      .join("");
+  }
+
+  if (model.provider === "openai") {
+    const openaiContent: OpenAI.Chat.ChatCompletionContentPart[] = content.map((c) => {
+      if (c.imageBase64) {
+        return {
+          type: "image_url" as const,
+          image_url: {
+            url: `data:${c.imageMediaType};base64,${c.imageBase64}`,
+            detail: "high" as const,
+          },
+        };
+      }
+      return { type: "text" as const, text: c.text ?? "" };
+    });
+
+    const response = await openai.chat.completions.create({
+      model: modelId,
+      max_tokens: maxTokens,
+      messages: [{ role: "user", content: openaiContent }],
+    });
+
+    return response.choices[0]?.message?.content ?? "";
+  }
+
+  if (model.provider === "google") {
+    const geminiModel = google.getGenerativeModel({ model: modelId });
+
+    const parts = content.map((c) => {
+      if (c.imageBase64) {
+        return {
+          inlineData: {
+            mimeType: c.imageMediaType ?? "image/png",
+            data: c.imageBase64,
+          },
+        };
+      }
+      return { text: c.text ?? "" };
+    });
+
+    const response = await geminiModel.generateContent(parts);
+    return response.response.text();
+  }
+
+  throw new Error(`Unknown provider for model: ${modelId}`);
+}
 
 async function handler(req: NextRequest) {
   const body = await req.json();
-  const { images, figmaData, selectedFrames, opts, skillName } = body as {
+  const { images, figmaData, selectedFrames, opts, skillName, modelId: rawModelId } = body as {
     images?: { base64: string; mediaType: string; name: string }[];
     figmaData?: {
       fileName: string;
@@ -51,7 +139,11 @@ async function handler(req: NextRequest) {
     selectedFrames?: { name: string; thumbnail: string }[];
     opts?: string[];
     skillName?: string;
+    modelId?: string;
   };
+
+  const modelId = rawModelId ?? "claude-sonnet-4-6";
+  const model = getModel(modelId);
 
   const hasImages = Array.isArray(images) && images.length > 0;
   const hasFigmaData = !!figmaData && Array.isArray(selectedFrames) && selectedFrames.length > 0;
@@ -60,14 +152,13 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "Provide images or a Figma file." }, { status: 400 });
   }
 
-  safeLog("generate", { hasImages, hasFigmaData, skillName, opts });
+  safeLog("generate", { hasImages, hasFigmaData, skillName, opts, modelId });
 
-  const content: Anthropic.MessageParam["content"] = [];
+  const content: ContentBlock[] = [];
 
   // If Figma data: include structured token summary first, then selected frame images
   if (hasFigmaData && figmaData && selectedFrames) {
     content.push({
-      type: "text",
       text: `Figma file: "${figmaData.fileName}"
 
 Design tokens:
@@ -80,29 +171,26 @@ Rendered screens follow:`,
     });
 
     for (const frame of selectedFrames) {
-      const safe = await ensureWithinLimit(frame.thumbnail, "image/png");
-      content.push({ type: "text", text: `Screen: ${frame.name}` });
-      content.push({
-        type: "image",
-        source: { type: "base64", media_type: "image/png", data: safe.base64 },
-      });
+      const safe = model.requiresImageResize
+        ? await ensureWithinLimit(frame.thumbnail, "image/png")
+        : { base64: frame.thumbnail, mediaType: "image/png" };
+      content.push({ text: `Screen: ${frame.name}` });
+      content.push({ imageBase64: safe.base64, imageMediaType: safe.mediaType });
     }
   }
 
   // If direct image uploads
   if (hasImages && images) {
     for (const [i, img] of images.entries()) {
-      const safe = await ensureWithinLimit(img.base64, img.mediaType);
-      content.push({ type: "text", text: `Screen ${i + 1} — ${img.name.replace(/\.[^.]+$/, "")}:` });
-      content.push({
-        type: "image",
-        source: { type: "base64", media_type: safe.mediaType as "image/png", data: safe.base64 },
-      });
+      const safe = model.requiresImageResize
+        ? await ensureWithinLimit(img.base64, img.mediaType)
+        : { base64: img.base64, mediaType: img.mediaType };
+      content.push({ text: `Screen ${i + 1} — ${img.name.replace(/\.[^.]+$/, "")}:` });
+      content.push({ imageBase64: safe.base64, imageMediaType: safe.mediaType });
     }
   }
 
   content.push({
-    type: "text",
     text: activePrompt.buildPrompt(
       opts ?? Object.keys(activePrompt.sectionPrompts),
       skillName ?? "",
@@ -111,20 +199,13 @@ Rendered screens follow:`,
     ),
   });
 
-  const response = await client.messages.create({
-    model: "claude-sonnet-4-6",
-    max_tokens: 6000,
-    messages: [{ role: "user", content }],
-  });
-
-  const raw = response.content
-    .filter((b) => b.type === "text")
-    .map((b) => (b as Anthropic.TextBlock).text)
-    .join("");
+  const raw = await callModel(modelId, content, 6000);
 
   function parseResponse(text: string): { tokensCss: string; skillMd: string } {
-    const tokensCss = text.split("===TOKENS_CSS===")[1]?.split("===SKILL_MD===")[0]?.trim() ?? "";
+    const rawCss = text.split("===TOKENS_CSS===")[1]?.split("===SKILL_MD===")[0]?.trim() ?? "";
     const skillMd = text.split("===SKILL_MD===")[1]?.trim() ?? "";
+    // Strip markdown code fences the model sometimes wraps around the CSS block
+    const tokensCss = rawCss.replace(/^```(?:css)?\s*\n?/, "").replace(/\n?```\s*$/, "").trim();
     return { tokensCss, skillMd };
   }
 

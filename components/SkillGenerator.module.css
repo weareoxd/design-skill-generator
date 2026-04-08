@@ -370,6 +370,60 @@
   margin-bottom: 10px;
 }
 
+/* Model selector */
+.modelSelector {
+  margin-bottom: 24px;
+}
+
+.modelGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.modelCard {
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  background: #fafafa;
+  transition: border-color 0.1s, background 0.1s;
+  user-select: none;
+}
+
+.modelCard:hover:not(.modelCardDisabled) { border-color: #ccc; background: #fff; }
+.modelCardSelected { border-color: #333 !important; background: #fff !important; }
+
+.modelCardDisabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.modelCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.modelName { font-size: 13px; font-weight: 500; color: #222; }
+
+.providerBadge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.providerAnthropic { background: #f5f0eb; color: #7a5c3d; }
+.providerOpenai { background: #edf7ed; color: #2d6e2d; }
+.providerGoogle { background: #e8f0fe; color: #1a4db3; }
+
+.modelDesc { font-size: 11px; color: #aaa; line-height: 1.4; }
+
 /* Options */
 .optGrid {
   display: grid;

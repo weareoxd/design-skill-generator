@@ -50,6 +50,68 @@ Grid gutter: var(--spacing-grid-gutter)`,
 - Color rules: monochrome (inherits text color) or colored — if colored, which colors and when
 - Label rules: when do icons appear with labels vs alone? Is there a consistent pattern?
 If no icons are visible, state "no icons visible in these screens".`,
+
+  forms: `FORMS (if present): Document every form pattern visible across screens as a spec.
+
+Input field:
+  height: Xpx
+  border: 1px solid #xxxxxx
+  border-radius: Xpx
+  padding: Xpx Xpx
+  font-size: Xpx
+  background: #xxxxxx
+  focus-border: #xxxxxx
+  focus-outline: none | X
+
+Label:
+  position: above | inline | floating
+  font-size: Xpx
+  font-weight: X
+  color: #xxxxxx
+  required-indicator: * | none | other
+
+Validation & errors:
+  error-border-color: #xxxxxx
+  error-message-position: below field | tooltip | top of form
+  error-message-style: font-size, color, any icon
+  success-state: describe if visible
+
+Field grouping:
+  gap-between-fields: Xpx
+  fieldset-style: bordered | none | other
+  submit-button-position: right | left | full-width | other
+
+If no forms are visible across any screen, write "No forms visible — omit this section".`,
+
+  datadisplay: `DATA DISPLAY (if present): Document every pattern used to present structured data.
+
+Tables (if present):
+  header-background: #xxxxxx
+  header-font: size, weight, color, transform
+  row-height: Xpx
+  row-border: describe
+  hover-state: background color
+  striping: yes | no
+  cell-padding: Xpx Xpx
+
+Stat cards (if present):
+  layout: describe value + label arrangement
+  value: font-size, weight, color
+  label: font-size, weight, color, transform
+  trend indicators: describe up/down styling
+  accent: border-top, left border, background tint, or none
+
+Lists (if present):
+  style: bulleted | numbered | plain | icon-prefixed
+  item-spacing: Xpx
+  dividers: yes | no
+
+Key-value pairs (if present):
+  key-style: font-size, weight, color
+  value-style: font-size, weight, color
+  layout: inline | stacked | grid
+
+If none of these patterns are visible, write "No data display patterns visible — omit this section".`,
 };
 
 const ALWAYS_INCLUDED_PROMPTS = [
@@ -95,6 +157,99 @@ Also add each semantic color to the :root {} block in tokens.css using the group
   --color-family-accent: #2e7d5e;
   --color-criminal-bg: #d6e8f5;
   /* etc */`,
+
+  `PAGE LAYOUT TEMPLATES (always required): Document the macro page structures visible across all screens. For each distinct page type seen:
+
+Page type name:
+  structure: describe the overall layout (e.g. full-width hero + sidebar + main, or top nav + left sidebar + content area)
+  max-content-width: Xpx
+  sidebar-width: Xpx | none
+  sidebar-position: left | right | none
+  hero-pattern: full-bleed image | solid color | none | describe overlay approach
+  header-height: Xpx
+  footer: present | none | describe
+  content-padding: Xpx Xpx
+
+Note any layout patterns that appear on every page (persistent nav, persistent sidebar, sticky elements).`,
+
+  `NAVIGATION PATTERNS (always required): Document every navigation mechanism visible across screens.
+
+Primary nav:
+  style: top bar | sidebar | both
+  height/width: Xpx
+  background: #xxxxxx
+  link-style: font-size, weight, color
+  active-state: describe indicator (underline, background, left border, etc.)
+  hover-state: describe
+
+Breadcrumbs (if present):
+  separator: character or icon used
+  font-size: Xpx
+  color: #xxxxxx
+  active-item-style: bold | color | other
+
+Secondary/sidebar nav (if present):
+  width: Xpx
+  section-heading-style: describe
+  active-item: left border color and width, background, text color
+  indent-level: Xpx per level
+  expand-icon: + | chevron | other
+
+Pagination (if present): describe style
+
+Tabs (if present): describe active indicator style
+
+If a pattern is not visible, write "not visible".`,
+
+  `FEEDBACK & STATUS PATTERNS (always required): Document every pattern used to communicate status, errors, warnings, or empty states.
+
+Alert/notice banners (if present):
+  background: #xxxxxx
+  border: describe (left accent | full border | none)
+  icon: present | none
+  font-size: Xpx
+  variants: info | warning | error | success — describe each with colors
+
+Inline error messages (if present):
+  position: below field | above field | tooltip
+  color: #xxxxxx
+  font-size: Xpx
+  icon: present | none
+
+Toast/notification (if present): describe
+
+Empty states (if present):
+  layout: centered | left-aligned
+  illustration: present | none
+  heading style: describe
+  CTA: present | none
+
+Loading states (if present): spinner | skeleton | progress bar — describe styling
+
+Page-level error states (404, 500 etc — if visible): describe
+
+If a pattern is not visible across any screen, write "not visible — omit".`,
+
+  `IMAGERY & MEDIA (always required): Document how images and media are used across screens.
+
+Hero images:
+  width: full-bleed | contained | none
+  aspect-ratio: describe or measure
+  overlay: none | gradient | solid color card | describe approach
+  overlay-position: bottom-left | center | full | other
+  text-on-image: yes | no — if yes describe text style
+
+Content images:
+  style: full-bleed | rounded | with caption | card-contained
+  border-radius: Xpx
+  caption-style: if present, describe
+
+Thumbnail/card images:
+  aspect-ratio: describe
+  object-fit: cover | contain
+  border-radius: Xpx
+
+If no images are present across any screen write "No imagery patterns — text-only system".`,
 ];
 
 function buildPrompt(opts: string[], skillName: string, screenCount: number, hasFigmaData: boolean): string {
@@ -119,7 +274,7 @@ ${selectedSections}
 
 ${alwaysSections}
 
-The tokens.css file must be a complete :root {} block containing every extracted value as a CSS custom property — colors, font sizes, font weights, spacing values, border radii, shadow definitions, z-index scale. Group them with comments:
+The tokens.css file must be a complete :root {} block containing every extracted value as a CSS custom property — colors, font sizes, font weights, spacing values, border radii, shadow definitions, z-index scale, navigation dimensions, form variables, and feedback colors. Group them with comments:
 
 /* Colors */
 --color-nav-bg: #1a2b4a;
@@ -136,6 +291,23 @@ The tokens.css file must be a complete :root {} block containing every extracted
 --card-border-radius: 0px;
 --card-shadow: none;
 --card-border-top-width: 3px;
+
+/* Navigation */
+--nav-height: 56px;
+--nav-bg: #1a2b4a;
+--sidebar-width: 240px;
+
+/* Forms */
+--input-height: 36px;
+--input-border: 1px solid #e0e0e0;
+--input-border-radius: 4px;
+--error-color: #c0392b;
+
+/* Feedback */
+--alert-info-bg: #e8f0fe;
+--alert-error-bg: #fdecea;
+--alert-warning-bg: #fff8e1;
+--alert-success-bg: #edf7ed;
 
 /* Z-index */
 --z-nav: 100;
@@ -169,6 +341,17 @@ Output structure:
 
   /* Components */
   --...: ...;
+
+  /* Navigation */
+  --nav-...: ...;
+  --sidebar-...: ...;
+
+  /* Forms */
+  --input-...: ...;
+  --error-color: ...;
+
+  /* Feedback */
+  --alert-...: ...;
 
   /* Z-index */
   --z-...: ...;
@@ -227,6 +410,30 @@ Or "No semantic color groups — single theme system" if not applicable.]
 ## Spacing & layout
 
 [Concrete values only: page max-width, content padding, card gap, nav height, grid columns, gutter — reference var(--token-name)]
+
+## Page layout templates
+
+[Per page-type layout specs]
+
+## Navigation patterns
+
+[Primary nav, breadcrumbs, sidebar nav, tabs — all with specific values]
+
+## Forms
+
+[Input specs, label position, validation, error states — or "No forms visible"]
+
+## Data display
+
+[Tables, stat cards, lists, key-value pairs — or "No data display patterns visible"]
+
+## Feedback & status
+
+[Alert banners, inline errors, empty states, loading — or "not visible" per pattern]
+
+## Imagery & media
+
+[Hero, content, thumbnail patterns — or "No imagery patterns"]
 
 ## Hard no — never do these
 

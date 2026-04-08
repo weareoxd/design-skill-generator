@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import styles from "./SkillGenerator.module.css";
+import { MODELS, DEFAULT_MODEL, getModel } from "@/lib/models";
 
-const MAX_IMAGES = 10;
 const MAX_SELECTED_FRAMES = 10;
 const MAX_WIDTH = 1200;
 const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024; // 4MB safety margin under the 5MB limit
@@ -47,12 +47,57 @@ async function resizeImageForApi(file: File): Promise<{ base64: string; mediaTyp
   });
 }
 
+async function readFileAsBase64(file: File): Promise<{ base64: string; mediaType: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const result = e.target?.result as string;
+      resolve({
+        base64: result.split(",")[1],
+        mediaType: file.type,
+      });
+    };
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
 const OPTS = [
-  { id: "colors", label: "Color system", desc: "Full palette as CSS variables, usage rules" },
-  { id: "components", label: "Component patterns", desc: "Every component as a CSS mini-spec" },
-  { id: "spacing", label: "Spacing & layout", desc: "Concrete px values, grid, container widths" },
-  { id: "antipatterns", label: "Anti-patterns", desc: "What this design explicitly avoids" },
-  { id: "iconography", label: "Iconography", desc: "Style, size scale, stroke weight, color rules" },
+  {
+    id: "colors",
+    label: "Color system",
+    desc: "Full palette as CSS variables, semantic color groups",
+  },
+  {
+    id: "components",
+    label: "Component patterns",
+    desc: "Every component as a CSS mini-spec",
+  },
+  {
+    id: "spacing",
+    label: "Spacing & layout",
+    desc: "Concrete px values, grid, container widths",
+  },
+  {
+    id: "antipatterns",
+    label: "Anti-patterns",
+    desc: "What this design explicitly avoids",
+  },
+  {
+    id: "iconography",
+    label: "Iconography",
+    desc: "Style, size scale, stroke weight, color rules",
+  },
+  {
+    id: "forms",
+    label: "Forms",
+    desc: "Input styles, labels, validation, error states",
+  },
+  {
+    id: "datadisplay",
+    label: "Data display",
+    desc: "Tables, stat cards, lists, key-value patterns",
+  },
 ];
 
 type Tab = "screenshots" | "figma";
@@ -93,21 +138,45 @@ export function SkillGenerator() {
   const [copiedSkill, setCopiedSkill] = useState(false);
   const [copiedTokens, setCopiedTokens] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [selectedModelId, setSelectedModelId] = useState(DEFAULT_MODEL.id);
+  const [configuredProviders, setConfiguredProviders] = useState<Record<string, boolean>>({
+    anthropic: true, openai: false, google: false,
+  });
+
+  const selectedModel = getModel(selectedModelId);
+
+  useEffect(() => {
+    fetch("/api/models")
+      .then((r) => r.json())
+      .then((data) => {
+        setConfiguredProviders(data);
+        // If current model's provider lost its key, switch to first available
+        const current = getModel(selectedModelId);
+        if (!data[current.provider]) {
+          const first = MODELS.find((m) => data[m.provider]);
+          if (first) setSelectedModelId(first.id);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // --- Screenshot handlers ---
   const loadFiles = useCallback((files: FileList | File[]) => {
+    const maxImages = selectedModel.maxImagesPerRequest;
     const arr = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    const processFile = selectedModel.requiresImageResize ? resizeImageForApi : readFileAsBase64;
+
     arr.forEach(async (file) => {
-      if (images.length >= MAX_IMAGES) return;
+      if (images.length >= maxImages) return;
       if (images.some((img) => img.name === file.name)) return;
 
       const previewUrl = URL.createObjectURL(file);
 
       try {
-        const { base64, mediaType } = await resizeImageForApi(file);
+        const { base64, mediaType } = await processFile(file);
         setUploadError(null);
         setImages((prev) => {
-          if (prev.length >= MAX_IMAGES) return prev;
+          if (prev.length >= maxImages) return prev;
           if (prev.some((img) => img.name === file.name)) return prev;
           return [...prev, {
             id: `${file.name}-${file.size}`,
@@ -123,7 +192,7 @@ export function SkillGenerator() {
         URL.revokeObjectURL(previewUrl);
       }
     });
-  }, [images]);
+  }, [images, selectedModel]);
 
   const removeImage = (id: string) => {
     setImages((prev) => prev.filter((img) => img.id !== id));
@@ -201,8 +270,9 @@ export function SkillGenerator() {
   };
 
   const canGenerate =
-    (tab === "screenshots" && images.length > 0) ||
-    (tab === "figma" && !!figmaData && selectedFrameIds.size > 0);
+    configuredProviders[selectedModel.provider] &&
+    ((tab === "screenshots" && images.length > 0) ||
+    (tab === "figma" && !!figmaData && selectedFrameIds.size > 0));
 
   const generate = async () => {
     const screenCount = tab === "screenshots" ? images.length : selectedFrameIds.size;
@@ -217,6 +287,7 @@ export function SkillGenerator() {
               images: images.map((img) => ({ base64: img.base64, mediaType: img.mediaType, name: img.name })),
               opts: [...selected],
               skillName,
+              modelId: selectedModelId,
             }
           : {
               figmaData: {
@@ -229,6 +300,7 @@ export function SkillGenerator() {
                 .map((f) => ({ name: f.name, thumbnail: f.thumbnail })),
               opts: [...selected],
               skillName,
+              modelId: selectedModelId,
             };
 
       const res = await fetch("/api/generate", {
@@ -283,7 +355,11 @@ export function SkillGenerator() {
     URL.revokeObjectURL(url);
   };
 
-  const canAddMore = images.length < MAX_IMAGES;
+  const canAddMore = images.length < selectedModel.maxImagesPerRequest;
+
+  const dropSubLabel = selectedModel.requiresImageResize
+    ? `PNG, JPG, WebP · up to ${selectedModel.maxImagesPerRequest} screens · auto-resized to 1200px`
+    : `PNG, JPG, WebP · up to ${selectedModel.maxImagesPerRequest} screens · full resolution supported`;
 
   return (
     <div className={styles.container}>
@@ -299,6 +375,35 @@ export function SkillGenerator() {
           component rules, and anti-patterns. Drop it in <code>.agents/skills/</code> and Cursor,
           Copilot, Windsurf, and Claude Code will use it automatically.
         </p>
+      </div>
+
+      {/* Model selector */}
+      <div className={styles.modelSelector}>
+        <div className={styles.sectionLabel}>Model</div>
+        <div className={styles.modelGrid}>
+          {MODELS.map((model) => {
+            const isConfigured = configuredProviders[model.provider];
+            const isSelected = selectedModelId === model.id;
+            const providerClass =
+              model.provider === "anthropic" ? styles.providerAnthropic
+              : model.provider === "openai" ? styles.providerOpenai
+              : styles.providerGoogle;
+            return (
+              <div
+                key={model.id}
+                className={`${styles.modelCard} ${isSelected ? styles.modelCardSelected : ""} ${!isConfigured ? styles.modelCardDisabled : ""}`}
+                onClick={() => isConfigured && setSelectedModelId(model.id)}
+                title={!isConfigured ? "API key not configured" : undefined}
+              >
+                <div className={styles.modelCardHeader}>
+                  <span className={styles.modelName}>{model.name}</span>
+                  <span className={`${styles.providerBadge} ${providerClass}`}>{model.provider}</span>
+                </div>
+                <div className={styles.modelDesc}>{model.description}</div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Tabs */}
@@ -339,7 +444,7 @@ export function SkillGenerator() {
               <div className={styles.dropContent}>
                 <div className={styles.dropIcon}>↑</div>
                 <div className={styles.dropLabel}>Drop screenshots here</div>
-                <div className={styles.dropSub}>PNG, JPG, WebP · up to {MAX_IMAGES} screens · auto-resized to 1200px for accuracy</div>
+                <div className={styles.dropSub}>{dropSubLabel}</div>
               </div>
             ) : (
               <div className={styles.imageGrid}>
@@ -365,7 +470,7 @@ export function SkillGenerator() {
           {images.length > 0 && (
             <div className={styles.imageCount}>
               {images.length} screen{images.length !== 1 ? "s" : ""} loaded
-              {images.length >= MAX_IMAGES && <span className={styles.maxNote}> · maximum reached</span>}
+              {images.length >= selectedModel.maxImagesPerRequest && <span className={styles.maxNote}> · maximum reached</span>}
             </div>
           )}
           {uploadError && (
@@ -495,7 +600,8 @@ export function SkillGenerator() {
       {/* Options */}
       <div className={styles.sectionLabel} style={{ marginTop: 28 }}>What to extract</div>
       <div className={styles.alwaysNote}>
-        Always included: typography, interaction states, motion &amp; transitions, responsive behaviour
+        Always included: typography, interaction states, responsive behaviour,
+        page layout templates, navigation patterns, feedback &amp; status patterns
       </div>
       <div className={styles.optGrid}>
         {OPTS.map((opt) => (
