@@ -3,6 +3,8 @@ FROM node:20-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
+ENV SHARP_IGNORE_GLOBAL_LIBVIPS=1
+RUN npm install --platform=linux --arch=x64 sharp
 
 # Stage 2: build
 FROM node:20-alpine AS builder
@@ -21,6 +23,7 @@ ENV PORT=3000
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
+COPY --from=builder /app/node_modules/sharp ./node_modules/sharp
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static

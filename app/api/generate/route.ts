@@ -2,6 +2,40 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { withSecurity, safeLog } from "@/lib/security";
 import { activePrompt } from "@/lib/prompts";
+import sharp from "sharp";
+
+const API_IMAGE_LIMIT_BYTES = 4 * 1024 * 1024;
+
+async function ensureWithinLimit(
+  base64: string,
+  mediaType: string
+): Promise<{ base64: string; mediaType: string }> {
+  const sizeBytes = Math.ceil(base64.length * 0.75);
+  if (sizeBytes <= API_IMAGE_LIMIT_BYTES) {
+    return { base64, mediaType };
+  }
+
+  // Server-side fallback resize using Sharp
+  const buffer = Buffer.from(base64, "base64");
+  const resized = await sharp(buffer)
+    .resize({ width: 1200, withoutEnlargement: true })
+    .png()
+    .toBuffer();
+
+  const resizedBase64 = resized.toString("base64");
+  const resizedSize = Math.ceil(resizedBase64.length * 0.75);
+
+  if (resizedSize > API_IMAGE_LIMIT_BYTES) {
+    // If still over after resize, try again at 800px
+    const smaller = await sharp(buffer)
+      .resize({ width: 800, withoutEnlargement: true })
+      .png()
+      .toBuffer();
+    return { base64: smaller.toString("base64"), mediaType: "image/png" };
+  }
+
+  return { base64: resizedBase64, mediaType: "image/png" };
+}
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -46,23 +80,25 @@ Rendered screens follow:`,
     });
 
     for (const frame of selectedFrames) {
+      const safe = await ensureWithinLimit(frame.thumbnail, "image/png");
       content.push({ type: "text", text: `Screen: ${frame.name}` });
       content.push({
         type: "image",
-        source: { type: "base64", media_type: "image/png", data: frame.thumbnail },
+        source: { type: "base64", media_type: "image/png", data: safe.base64 },
       });
     }
   }
 
   // If direct image uploads
   if (hasImages && images) {
-    images.forEach((img, i) => {
+    for (const [i, img] of images.entries()) {
+      const safe = await ensureWithinLimit(img.base64, img.mediaType);
       content.push({ type: "text", text: `Screen ${i + 1} — ${img.name.replace(/\.[^.]+$/, "")}:` });
       content.push({
         type: "image",
-        source: { type: "base64", media_type: img.mediaType as "image/png" | "image/jpeg" | "image/webp", data: img.base64 },
+        source: { type: "base64", media_type: safe.mediaType as "image/png", data: safe.base64 },
       });
-    });
+    }
   }
 
   content.push({

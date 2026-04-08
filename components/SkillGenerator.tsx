@@ -5,37 +5,45 @@ import styles from "./SkillGenerator.module.css";
 
 const MAX_IMAGES = 10;
 const MAX_SELECTED_FRAMES = 10;
-const MAX_BASE64_BYTES = 4.5 * 1024 * 1024; // stay safely under Claude's 5MB limit
-const MAX_DIMENSION = 2048;
+const MAX_WIDTH = 1200;
+const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024; // 4MB safety margin under the 5MB limit
 
-function compressToFit(dataUrl: string): Promise<{ base64: string; mediaType: string }> {
-  return new Promise((resolve) => {
+async function resizeImageForApi(file: File): Promise<{ base64: string; mediaType: string }> {
+  return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => {
-      let { width, height } = img;
-      if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-        if (width >= height) {
-          height = Math.round((height * MAX_DIMENSION) / width);
-          width = MAX_DIMENSION;
-        } else {
-          width = Math.round((width * MAX_DIMENSION) / height);
-          height = MAX_DIMENSION;
-        }
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      canvas.getContext("2d")!.drawImage(img, 0, 0, width, height);
+    const objectUrl = URL.createObjectURL(file);
 
-      let quality = 0.85;
-      let result = canvas.toDataURL("image/jpeg", quality);
-      while (result.length > MAX_BASE64_BYTES && quality > 0.3) {
-        quality = Math.round((quality - 0.1) * 10) / 10;
-        result = canvas.toDataURL("image/jpeg", quality);
+    img.onload = () => {
+      const scale = Math.min(1, MAX_WIDTH / img.width);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return reject(new Error("Canvas not supported"));
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      // Always output PNG — preserves flat color areas without JPEG compression artifacts
+      const dataUrl = canvas.toDataURL("image/png");
+      const base64 = dataUrl.split(",")[1];
+
+      // If still over limit after resize, reject clearly
+      const sizeBytes = Math.ceil(base64.length * 0.75);
+      if (sizeBytes > MAX_FILE_SIZE_BYTES) {
+        reject(new Error(`${file.name} is too large even after resizing. Try cropping to a specific section of the page.`));
+        return;
       }
-      resolve({ base64: result.split(",")[1], mediaType: "image/jpeg" });
+
+      URL.revokeObjectURL(objectUrl);
+      resolve({ base64, mediaType: "image/png" });
     };
-    img.src = dataUrl;
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(`Failed to load ${file.name}`));
+    };
+
+    img.src = objectUrl;
   });
 }
 
@@ -84,34 +92,38 @@ export function SkillGenerator() {
   const [outputTab, setOutputTab] = useState<"skill" | "tokens">("skill");
   const [copiedSkill, setCopiedSkill] = useState(false);
   const [copiedTokens, setCopiedTokens] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // --- Screenshot handlers ---
   const loadFiles = useCallback((files: FileList | File[]) => {
-    Array.from(files)
-      .filter((f) => f.type.startsWith("image/"))
-      .forEach((file) => {
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          const dataUrl = e.target?.result as string;
-          const needsCompression = dataUrl.length > MAX_BASE64_BYTES;
-          const { base64, mediaType } = needsCompression
-            ? await compressToFit(dataUrl)
-            : { base64: dataUrl.split(",")[1], mediaType: file.type };
-          setImages((prev) => {
-            if (prev.length >= MAX_IMAGES) return prev;
-            if (prev.some((img) => img.name === file.name)) return prev;
-            return [...prev, {
-              id: `${file.name}-${file.size}`,
-              base64,
-              mediaType,
-              previewUrl: dataUrl,
-              name: file.name,
-            }];
-          });
-        };
-        reader.readAsDataURL(file);
-      });
-  }, []);
+    const arr = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    arr.forEach(async (file) => {
+      if (images.length >= MAX_IMAGES) return;
+      if (images.some((img) => img.name === file.name)) return;
+
+      const previewUrl = URL.createObjectURL(file);
+
+      try {
+        const { base64, mediaType } = await resizeImageForApi(file);
+        setUploadError(null);
+        setImages((prev) => {
+          if (prev.length >= MAX_IMAGES) return prev;
+          if (prev.some((img) => img.name === file.name)) return prev;
+          return [...prev, {
+            id: `${file.name}-${file.size}`,
+            base64,
+            mediaType,
+            previewUrl,
+            name: file.name,
+          }];
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : `Failed to process ${file.name}`;
+        setUploadError(msg);
+        URL.revokeObjectURL(previewUrl);
+      }
+    });
+  }, [images]);
 
   const removeImage = (id: string) => {
     setImages((prev) => prev.filter((img) => img.id !== id));
@@ -327,7 +339,7 @@ export function SkillGenerator() {
               <div className={styles.dropContent}>
                 <div className={styles.dropIcon}>↑</div>
                 <div className={styles.dropLabel}>Drop screenshots here</div>
-                <div className={styles.dropSub}>PNG, JPG, WebP · up to {MAX_IMAGES} screens · drag multiple at once</div>
+                <div className={styles.dropSub}>PNG, JPG, WebP · up to {MAX_IMAGES} screens · auto-resized to 1200px for accuracy</div>
               </div>
             ) : (
               <div className={styles.imageGrid}>
@@ -355,6 +367,9 @@ export function SkillGenerator() {
               {images.length} screen{images.length !== 1 ? "s" : ""} loaded
               {images.length >= MAX_IMAGES && <span className={styles.maxNote}> · maximum reached</span>}
             </div>
+          )}
+          {uploadError && (
+            <div className={styles.errorMsg} style={{ marginTop: 8 }}>{uploadError}</div>
           )}
         </>
       )}
