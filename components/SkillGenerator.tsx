@@ -4,24 +4,58 @@ import { useState, useRef, useCallback } from "react";
 import styles from "./SkillGenerator.module.css";
 
 const MAX_IMAGES = 10;
+const MAX_SELECTED_FRAMES = 10;
+const MAX_BASE64_BYTES = 4.5 * 1024 * 1024; // stay safely under Claude's 5MB limit
+const MAX_DIMENSION = 2048;
+
+function compressToFit(dataUrl: string): Promise<{ base64: string; mediaType: string }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+      if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
+        if (width >= height) {
+          height = Math.round((height * MAX_DIMENSION) / width);
+          width = MAX_DIMENSION;
+        } else {
+          width = Math.round((width * MAX_DIMENSION) / height);
+          height = MAX_DIMENSION;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext("2d")!.drawImage(img, 0, 0, width, height);
+
+      let quality = 0.85;
+      let result = canvas.toDataURL("image/jpeg", quality);
+      while (result.length > MAX_BASE64_BYTES && quality > 0.3) {
+        quality = Math.round((quality - 0.1) * 10) / 10;
+        result = canvas.toDataURL("image/jpeg", quality);
+      }
+      resolve({ base64: result.split(",")[1], mediaType: "image/jpeg" });
+    };
+    img.src = dataUrl;
+  });
+}
 
 const OPTS = [
-  { id: "colors", label: "Color system", desc: "Palette, usage rules, forbidden colors" },
-  { id: "typography", label: "Typography", desc: "Fonts, sizing, hierarchy rules" },
-  { id: "components", label: "Component patterns", desc: "Buttons, cards, nav, forms" },
+  { id: "colors", label: "Color system", desc: "Full palette as CSS variables, usage rules" },
+  { id: "components", label: "Component patterns", desc: "Every component as a CSS mini-spec" },
+  { id: "spacing", label: "Spacing & layout", desc: "Concrete px values, grid, container widths" },
   { id: "antipatterns", label: "Anti-patterns", desc: "What this design explicitly avoids" },
-  { id: "spacing", label: "Spacing & layout", desc: "Rhythm, density, grid logic" },
-  { id: "personality", label: "Design personality", desc: "Aesthetic direction and feel" },
+  { id: "iconography", label: "Iconography", desc: "Style, size scale, stroke weight, color rules" },
 ];
 
 type Tab = "screenshots" | "figma";
 type Status = { type: "loading" | "error" | "done"; msg: string } | null;
 type ImageData = { id: string; base64: string; mediaType: string; previewUrl: string; name: string };
+type FigmaFrame = { id: string; name: string; thumbnail: string };
 type FigmaData = {
   fileName: string;
   styles: Record<string, unknown>;
   componentNames: string[];
-  frameImages: { name: string; url: string }[];
+  frames: FigmaFrame[];
   frameCount: number;
 };
 
@@ -38,6 +72,8 @@ export function SkillGenerator() {
   const [figmaToken, setFigmaToken] = useState("");
   const [figmaData, setFigmaData] = useState<FigmaData | null>(null);
   const [figmaStatus, setFigmaStatus] = useState<Status>(null);
+  const [selectedFrameIds, setSelectedFrameIds] = useState<Set<string>>(new Set());
+  const [frameCapWarning, setFrameCapWarning] = useState(false);
 
   // Shared state
   const [skillName, setSkillName] = useState("");
@@ -52,16 +88,20 @@ export function SkillGenerator() {
       .filter((f) => f.type.startsWith("image/"))
       .forEach((file) => {
         const reader = new FileReader();
-        reader.onload = (e) => {
-          const result = e.target?.result as string;
+        reader.onload = async (e) => {
+          const dataUrl = e.target?.result as string;
+          const needsCompression = dataUrl.length > MAX_BASE64_BYTES;
+          const { base64, mediaType } = needsCompression
+            ? await compressToFit(dataUrl)
+            : { base64: dataUrl.split(",")[1], mediaType: file.type };
           setImages((prev) => {
             if (prev.length >= MAX_IMAGES) return prev;
             if (prev.some((img) => img.name === file.name)) return prev;
             return [...prev, {
               id: `${file.name}-${file.size}`,
-              base64: result.split(",")[1],
-              mediaType: file.type,
-              previewUrl: result,
+              base64,
+              mediaType,
+              previewUrl: dataUrl,
               name: file.name,
             }];
           });
@@ -80,6 +120,8 @@ export function SkillGenerator() {
     if (!figmaUrl.trim() || !figmaToken.trim()) return;
     setFigmaStatus({ type: "loading", msg: "Connecting to Figma..." });
     setFigmaData(null);
+    setSelectedFrameIds(new Set());
+    setFrameCapWarning(false);
 
     try {
       const res = await fetch("/api/figma", {
@@ -91,6 +133,8 @@ export function SkillGenerator() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setFigmaData(data);
+      // Default: all frames selected
+      setSelectedFrameIds(new Set(data.frames.map((f: FigmaFrame) => f.id)));
       setFigmaStatus({ type: "done", msg: "" });
       // Clear token from component state immediately after successful fetch
       setFigmaToken("");
@@ -98,6 +142,38 @@ export function SkillGenerator() {
       const msg = err instanceof Error ? err.message : "Connection failed";
       setFigmaStatus({ type: "error", msg });
     }
+  };
+
+  const toggleFrame = (id: string) => {
+    setSelectedFrameIds((prev) => {
+      if (prev.has(id)) {
+        setFrameCapWarning(false);
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      }
+      if (prev.size >= MAX_SELECTED_FRAMES) {
+        setFrameCapWarning(true);
+        return prev;
+      }
+      setFrameCapWarning(false);
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllFrames = () => {
+    if (!figmaData) return;
+    const allIds = figmaData.frames.map((f) => f.id);
+    // If more than cap, just select up to cap
+    setSelectedFrameIds(new Set(allIds.slice(0, MAX_SELECTED_FRAMES)));
+    setFrameCapWarning(allIds.length > MAX_SELECTED_FRAMES);
+  };
+
+  const clearFrames = () => {
+    setSelectedFrameIds(new Set());
+    setFrameCapWarning(false);
   };
 
   // --- Shared handlers ---
@@ -111,10 +187,10 @@ export function SkillGenerator() {
 
   const canGenerate =
     (tab === "screenshots" && images.length > 0) ||
-    (tab === "figma" && !!figmaData);
+    (tab === "figma" && !!figmaData && selectedFrameIds.size > 0);
 
   const generate = async () => {
-    const screenCount = tab === "screenshots" ? images.length : figmaData?.frameCount ?? 0;
+    const screenCount = tab === "screenshots" ? images.length : selectedFrameIds.size;
     setStatus({ type: "loading", msg: `Analyzing ${screenCount > 1 ? `${screenCount} screens` : "design"}...` });
     setOutput("");
 
@@ -127,7 +203,14 @@ export function SkillGenerator() {
               skillName,
             }
           : {
-              figmaData,
+              figmaData: {
+                fileName: figmaData!.fileName,
+                styles: figmaData!.styles,
+                componentNames: figmaData!.componentNames,
+              },
+              selectedFrames: figmaData!.frames
+                .filter((f) => selectedFrameIds.has(f.id))
+                .map((f) => ({ name: f.name, thumbnail: f.thumbnail })),
               opts: [...selected],
               skillName,
             };
@@ -303,21 +386,67 @@ export function SkillGenerator() {
               {figmaStatus?.type === "loading" ? figmaStatus.msg : "Connect Figma ↗"}
             </button>
           ) : (
-            <div className={styles.figmaConnected}>
-              <div className={styles.figmaConnectedInner}>
-                <span className={styles.figmaConnectedDot} />
-                <span className={styles.figmaConnectedName}>{figmaData.fileName}</span>
-                <span className={styles.figmaConnectedMeta}>
-                  {figmaData.frameCount} screen{figmaData.frameCount !== 1 ? "s" : ""} · {figmaData.componentNames.length} components
-                </span>
+            <>
+              <div className={styles.figmaConnected}>
+                <div className={styles.figmaConnectedInner}>
+                  <span className={styles.figmaConnectedDot} />
+                  <span className={styles.figmaConnectedName}>{figmaData.fileName}</span>
+                  <span className={styles.figmaConnectedMeta}>
+                    {figmaData.frameCount} frame{figmaData.frameCount !== 1 ? "s" : ""} · {figmaData.componentNames.length} components
+                  </span>
+                </div>
+                <button
+                  className={styles.figmaDisconnect}
+                  onClick={() => { setFigmaData(null); setFigmaStatus(null); setFigmaUrl(""); setSelectedFrameIds(new Set()); setFrameCapWarning(false); }}
+                >
+                  Disconnect
+                </button>
               </div>
-              <button
-                className={styles.figmaDisconnect}
-                onClick={() => { setFigmaData(null); setFigmaStatus(null); setFigmaUrl(""); }}
-              >
-                Disconnect
-              </button>
-            </div>
+
+              {/* Frame picker */}
+              <div className={styles.framePicker}>
+                <div className={styles.framePickerHeader}>
+                  <span className={styles.framePickerCount}>
+                    {selectedFrameIds.size} of {figmaData.frames.length} frame{figmaData.frames.length !== 1 ? "s" : ""} selected
+                  </span>
+                  <div className={styles.framePickerControls}>
+                    <button className={styles.framePickerBtn} onClick={selectAllFrames}>Select all</button>
+                    <button className={styles.framePickerBtn} onClick={clearFrames}>Clear</button>
+                  </div>
+                </div>
+
+                {frameCapWarning && (
+                  <div className={styles.frameCapWarning}>
+                    Maximum {MAX_SELECTED_FRAMES} frames — deselect one to pick another.
+                  </div>
+                )}
+
+                <div className={styles.frameGrid}>
+                  {figmaData.frames.map((frame) => {
+                    const isSelected = selectedFrameIds.has(frame.id);
+                    return (
+                      <div
+                        key={frame.id}
+                        className={`${styles.frameThumb} ${isSelected ? styles.frameThumbSelected : ""}`}
+                        onClick={() => toggleFrame(frame.id)}
+                      >
+                        {frame.thumbnail ? (
+                          <img
+                            className={styles.frameThumbImg}
+                            src={`data:image/png;base64,${frame.thumbnail}`}
+                            alt={frame.name}
+                          />
+                        ) : (
+                          <div className={styles.frameThumbPlaceholder} />
+                        )}
+                        {isSelected && <div className={styles.frameThumbCheck}>✓</div>}
+                        <div className={styles.frameThumbName}>{frame.name}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
           )}
 
           {figmaStatus?.type === "error" && (
@@ -328,6 +457,9 @@ export function SkillGenerator() {
 
       {/* Options */}
       <div className={styles.sectionLabel} style={{ marginTop: 28 }}>What to extract</div>
+      <div className={styles.alwaysNote}>
+        Always included: typography, interaction states, motion &amp; transitions, responsive behaviour
+      </div>
       <div className={styles.optGrid}>
         {OPTS.map((opt) => (
           <div

@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateFigmaToken, parseFigmaUrl, withSecurity, safeLog } from "@/lib/security";
 
 const FIGMA_API = "https://api.figma.com/v1";
-const MAX_FRAMES = 8;
 
 async function figmaGet(path: string, token: string) {
   const res = await fetch(`${FIGMA_API}${path}`, {
@@ -12,7 +11,10 @@ async function figmaGet(path: string, token: string) {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.message ?? `Figma API error ${res.status}`);
+    const retryAfter = res.headers.get("retry-after");
+    const detail = body?.message ?? body?.err ?? JSON.stringify(body);
+    const retryNote = retryAfter ? ` (retry after ${retryAfter}s)` : "";
+    throw new Error(`Figma API error ${res.status}${retryNote}: ${detail}`);
   }
   return res.json();
 }
@@ -39,8 +41,8 @@ function extractStyles(fileData: Record<string, unknown>) {
   return styles;
 }
 
-function extractTopFrames(fileData: Record<string, unknown>): string[] {
-  // Get top-level frames from the first page
+function extractTopFrames(fileData: Record<string, unknown>): { id: string; name: string }[] {
+  // Get all top-level frames from the first page
   const pages = (fileData as { document?: { children?: { children?: { id: string; name: string; type: string }[] }[] } })
     .document?.children ?? [];
 
@@ -49,8 +51,7 @@ function extractTopFrames(fileData: Record<string, unknown>): string[] {
 
   return firstPage.children
     .filter((n) => n.type === "FRAME" || n.type === "COMPONENT")
-    .slice(0, MAX_FRAMES)
-    .map((n) => n.id);
+    .map((n) => ({ id: n.id, name: n.name }));
 }
 
 async function handler(req: NextRequest) {
@@ -73,7 +74,7 @@ async function handler(req: NextRequest) {
   const fileData = await figmaGet(`/files/${fileKey}?depth=2`, figmaToken);
 
   const styles = extractStyles(fileData);
-  const frameIds = extractTopFrames(fileData);
+  const frames = extractTopFrames(fileData);
 
   // Fetch component metadata
   const componentsData = await figmaGet(`/files/${fileKey}/components`, figmaToken);
@@ -81,23 +82,33 @@ async function handler(req: NextRequest) {
     .map((c) => c.name)
     .slice(0, 50); // cap to avoid huge payloads
 
-  // Render frames as images
-  let frameImages: { name: string; url: string }[] = [];
-  if (frameIds.length > 0) {
-    const ids = frameIds.join(",");
+  // Render all frames as thumbnails at scale=0.5 and convert to base64 immediately
+  // so they don't expire before the user clicks Generate
+  let figmaFrames: { id: string; name: string; thumbnail: string }[] = [];
+  if (frames.length > 0) {
+    const ids = frames.map((f) => f.id).join(",");
     const renderData = await figmaGet(
-      `/images/${fileKey}?ids=${ids}&format=png&scale=1`,
+      `/images/${fileKey}?ids=${ids}&format=png&scale=0.5`,
       figmaToken
     );
-    const nameMap: Record<string, string> = {};
-    const firstPage = (fileData as { document?: { children?: { children?: { id: string; name: string }[] }[] } })
-      .document?.children?.[0]?.children ?? [];
-    firstPage.forEach((n: { id: string; name: string }) => { nameMap[n.id] = n.name; });
+    const imageMap = renderData.images as Record<string, string>;
 
-    frameImages = Object.entries(renderData.images as Record<string, string>).map(([id, url]) => ({
-      name: nameMap[id] ?? id,
-      url,
-    }));
+    figmaFrames = (
+      await Promise.all(
+        frames.map(async (frame) => {
+          const url = imageMap[frame.id];
+          if (!url) return null;
+          try {
+            const imgRes = await fetch(url);
+            const buffer = await imgRes.arrayBuffer();
+            const thumbnail = Buffer.from(buffer).toString("base64");
+            return { id: frame.id, name: frame.name, thumbnail };
+          } catch {
+            return null;
+          }
+        })
+      )
+    ).filter((f): f is { id: string; name: string; thumbnail: string } => f !== null);
   }
 
   // Return structured data — token never included in response
@@ -105,8 +116,8 @@ async function handler(req: NextRequest) {
     fileName: (fileData as { name?: string }).name ?? "Figma file",
     styles,
     componentNames,
-    frameImages,
-    frameCount: frameImages.length,
+    frames: figmaFrames,
+    frameCount: figmaFrames.length,
   });
 }
 
