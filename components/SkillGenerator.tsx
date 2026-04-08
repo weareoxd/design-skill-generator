@@ -1,0 +1,414 @@
+"use client";
+
+import { useState, useRef, useCallback } from "react";
+import styles from "./SkillGenerator.module.css";
+
+const MAX_IMAGES = 10;
+
+const OPTS = [
+  { id: "colors", label: "Color system", desc: "Palette, usage rules, forbidden colors" },
+  { id: "typography", label: "Typography", desc: "Fonts, sizing, hierarchy rules" },
+  { id: "components", label: "Component patterns", desc: "Buttons, cards, nav, forms" },
+  { id: "antipatterns", label: "Anti-patterns", desc: "What this design explicitly avoids" },
+  { id: "spacing", label: "Spacing & layout", desc: "Rhythm, density, grid logic" },
+  { id: "personality", label: "Design personality", desc: "Aesthetic direction and feel" },
+];
+
+type Tab = "screenshots" | "figma";
+type Status = { type: "loading" | "error" | "done"; msg: string } | null;
+type ImageData = { id: string; base64: string; mediaType: string; previewUrl: string; name: string };
+type FigmaData = {
+  fileName: string;
+  styles: Record<string, unknown>;
+  componentNames: string[];
+  frameImages: { name: string; url: string }[];
+  frameCount: number;
+};
+
+export function SkillGenerator() {
+  const [tab, setTab] = useState<Tab>("screenshots");
+
+  // Screenshot state
+  const [images, setImages] = useState<ImageData[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Figma state
+  const [figmaUrl, setFigmaUrl] = useState("");
+  const [figmaToken, setFigmaToken] = useState("");
+  const [figmaData, setFigmaData] = useState<FigmaData | null>(null);
+  const [figmaStatus, setFigmaStatus] = useState<Status>(null);
+
+  // Shared state
+  const [skillName, setSkillName] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(new Set(OPTS.map((o) => o.id)));
+  const [status, setStatus] = useState<Status>(null);
+  const [output, setOutput] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  // --- Screenshot handlers ---
+  const loadFiles = useCallback((files: FileList | File[]) => {
+    Array.from(files)
+      .filter((f) => f.type.startsWith("image/"))
+      .forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const result = e.target?.result as string;
+          setImages((prev) => {
+            if (prev.length >= MAX_IMAGES) return prev;
+            if (prev.some((img) => img.name === file.name)) return prev;
+            return [...prev, {
+              id: `${file.name}-${file.size}`,
+              base64: result.split(",")[1],
+              mediaType: file.type,
+              previewUrl: result,
+              name: file.name,
+            }];
+          });
+        };
+        reader.readAsDataURL(file);
+      });
+  }, []);
+
+  const removeImage = (id: string) => {
+    setImages((prev) => prev.filter((img) => img.id !== id));
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  // --- Figma handlers ---
+  const connectFigma = async () => {
+    if (!figmaUrl.trim() || !figmaToken.trim()) return;
+    setFigmaStatus({ type: "loading", msg: "Connecting to Figma..." });
+    setFigmaData(null);
+
+    try {
+      const res = await fetch("/api/figma", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // Token goes server-side only — never stored client-side beyond this call
+        body: JSON.stringify({ figmaUrl: figmaUrl.trim(), figmaToken: figmaToken.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setFigmaData(data);
+      setFigmaStatus({ type: "done", msg: "" });
+      // Clear token from component state immediately after successful fetch
+      setFigmaToken("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Connection failed";
+      setFigmaStatus({ type: "error", msg });
+    }
+  };
+
+  // --- Shared handlers ---
+  const toggleOpt = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+
+  const canGenerate =
+    (tab === "screenshots" && images.length > 0) ||
+    (tab === "figma" && !!figmaData);
+
+  const generate = async () => {
+    const screenCount = tab === "screenshots" ? images.length : figmaData?.frameCount ?? 0;
+    setStatus({ type: "loading", msg: `Analyzing ${screenCount > 1 ? `${screenCount} screens` : "design"}...` });
+    setOutput("");
+
+    try {
+      const body =
+        tab === "screenshots"
+          ? {
+              images: images.map((img) => ({ base64: img.base64, mediaType: img.mediaType, name: img.name })),
+              opts: [...selected],
+              skillName,
+            }
+          : {
+              figmaData,
+              opts: [...selected],
+              skillName,
+            };
+
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!data.skill) throw new Error("Empty response");
+
+      setOutput(data.skill);
+      setStatus({ type: "done", msg: "" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      setStatus({ type: "error", msg });
+    }
+  };
+
+  const copy = () => {
+    navigator.clipboard.writeText(output);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const download = () => {
+    const blob = new Blob([output], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${skillName || "design-system"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const canAddMore = images.length < MAX_IMAGES;
+
+  return (
+    <div className={styles.container}>
+      {/* Header */}
+      <div className={styles.header}>
+        <h1 className={styles.title}>Design Skills Generator</h1>
+        <p className={styles.subtitle}>
+          Turn your wireframes into a design system your AI coding agent can actually follow.
+        </p>
+        <p className={styles.description}>
+          Upload screenshots from your wireframe set or connect a Figma file. The tool analyzes your
+          screens together and extracts a <code>SKILL.md</code> encoding your color system, typography,
+          component rules, and anti-patterns. Drop it in <code>.agents/skills/</code> and Cursor,
+          Copilot, Windsurf, and Claude Code will use it automatically.
+        </p>
+      </div>
+
+      {/* Tabs */}
+      <div className={styles.tabs}>
+        <button
+          className={`${styles.tab} ${tab === "screenshots" ? styles.tabActive : ""}`}
+          onClick={() => setTab("screenshots")}
+        >
+          Screenshots
+        </button>
+        <button
+          className={`${styles.tab} ${tab === "figma" ? styles.tabActive : ""}`}
+          onClick={() => setTab("figma")}
+        >
+          Figma file
+        </button>
+      </div>
+
+      {/* Screenshot tab */}
+      {tab === "screenshots" && (
+        <>
+          <div
+            className={`${styles.dropZone} ${dragging ? styles.dragging : ""} ${images.length > 0 ? styles.hasImages : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => { e.preventDefault(); setDragging(false); loadFiles(e.dataTransfer.files); }}
+            onClick={() => canAddMore && fileRef.current?.click()}
+          >
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              multiple
+              style={{ display: "none" }}
+              onChange={(e) => e.target.files && loadFiles(e.target.files)}
+            />
+            {images.length === 0 ? (
+              <div className={styles.dropContent}>
+                <div className={styles.dropIcon}>↑</div>
+                <div className={styles.dropLabel}>Drop screenshots here</div>
+                <div className={styles.dropSub}>PNG, JPG, WebP · up to {MAX_IMAGES} screens · drag multiple at once</div>
+              </div>
+            ) : (
+              <div className={styles.imageGrid}>
+                {images.map((img) => (
+                  <div key={img.id} className={styles.thumb}>
+                    <img src={img.previewUrl} alt={img.name} />
+                    <button
+                      className={styles.thumbRemove}
+                      onClick={(e) => { e.stopPropagation(); removeImage(img.id); }}
+                    >×</button>
+                    <div className={styles.thumbName}>{img.name.replace(/\.[^.]+$/, "")}</div>
+                  </div>
+                ))}
+                {canAddMore && (
+                  <div className={styles.thumbAdd} onClick={() => fileRef.current?.click()}>
+                    <span>+</span>
+                    <span className={styles.thumbAddLabel}>Add more</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          {images.length > 0 && (
+            <div className={styles.imageCount}>
+              {images.length} screen{images.length !== 1 ? "s" : ""} loaded
+              {images.length >= MAX_IMAGES && <span className={styles.maxNote}> · maximum reached</span>}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Figma tab */}
+      {tab === "figma" && (
+        <div className={styles.figmaPanel}>
+          <div className={styles.fieldGroup}>
+            <label className={styles.fieldLabel}>Figma file URL</label>
+            <input
+              className={styles.input}
+              type="url"
+              value={figmaUrl}
+              onChange={(e) => setFigmaUrl(e.target.value)}
+              placeholder="https://www.figma.com/file/..."
+              disabled={!!figmaData}
+            />
+          </div>
+          <div className={styles.fieldGroup}>
+            <label className={styles.fieldLabel}>
+              Personal access token
+              <a
+                className={styles.tokenHelp}
+                href="https://www.figma.com/developers/api#authentication"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                How to get one ↗
+              </a>
+            </label>
+            <input
+              className={styles.input}
+              type="password"
+              value={figmaToken}
+              onChange={(e) => setFigmaToken(e.target.value)}
+              placeholder="figd_..."
+              disabled={!!figmaData}
+              autoComplete="off"
+            />
+            <div className={styles.tokenNote}>
+              Your token is sent directly to the Figma API and never stored or logged.
+            </div>
+          </div>
+
+          {!figmaData ? (
+            <button
+              className={styles.connectBtn}
+              onClick={connectFigma}
+              disabled={!figmaUrl.trim() || !figmaToken.trim() || figmaStatus?.type === "loading"}
+            >
+              {figmaStatus?.type === "loading" ? figmaStatus.msg : "Connect Figma ↗"}
+            </button>
+          ) : (
+            <div className={styles.figmaConnected}>
+              <div className={styles.figmaConnectedInner}>
+                <span className={styles.figmaConnectedDot} />
+                <span className={styles.figmaConnectedName}>{figmaData.fileName}</span>
+                <span className={styles.figmaConnectedMeta}>
+                  {figmaData.frameCount} screen{figmaData.frameCount !== 1 ? "s" : ""} · {figmaData.componentNames.length} components
+                </span>
+              </div>
+              <button
+                className={styles.figmaDisconnect}
+                onClick={() => { setFigmaData(null); setFigmaStatus(null); setFigmaUrl(""); }}
+              >
+                Disconnect
+              </button>
+            </div>
+          )}
+
+          {figmaStatus?.type === "error" && (
+            <div className={styles.errorMsg}>{figmaStatus.msg}</div>
+          )}
+        </div>
+      )}
+
+      {/* Options */}
+      <div className={styles.sectionLabel} style={{ marginTop: 28 }}>What to extract</div>
+      <div className={styles.optGrid}>
+        {OPTS.map((opt) => (
+          <div
+            key={opt.id}
+            className={`${styles.optCard} ${selected.has(opt.id) ? styles.optSelected : ""}`}
+            onClick={() => toggleOpt(opt.id)}
+          >
+            <div className={styles.optLabel}>{opt.label}</div>
+            <div className={styles.optDesc}>{opt.desc}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Skill name */}
+      <div className={styles.sectionLabel}>Output filename</div>
+      <input
+        className={styles.input}
+        type="text"
+        value={skillName}
+        onChange={(e) => setSkillName(e.target.value)}
+        placeholder="design-system"
+        style={{ marginBottom: 16 }}
+      />
+
+      {/* Generate */}
+      <button
+        className={styles.genBtn}
+        onClick={generate}
+        disabled={!canGenerate || status?.type === "loading"}
+      >
+        {status?.type === "loading"
+          ? status.msg
+          : `Generate SKILL.md ↗`}
+      </button>
+
+      {status?.type === "error" && (
+        <div className={styles.errorMsg} style={{ marginTop: 10 }}>Error: {status.msg}</div>
+      )}
+
+      {/* Output */}
+      {output && (
+        <div className={styles.outputSection}>
+          <div className={styles.outputHeader}>
+            <span className={styles.outputPill}>{skillName || "design-system"}.md</span>
+            <div className={styles.outputActions}>
+              <button className={styles.actionBtn} onClick={copy}>
+                {copied ? "Copied!" : "Copy"}
+              </button>
+              <button className={styles.downloadBtn} onClick={download}>
+                ↓ Download SKILL.md
+              </button>
+            </div>
+          </div>
+          <pre className={styles.outputBox}>{output}</pre>
+
+          <div className={styles.installBox}>
+            <div className={styles.installTitle}>How to install</div>
+            <div className={styles.installStep}>
+              <div className={styles.stepNum}>1</div>
+              <div className={styles.stepBody}>
+                <div className={styles.stepLabel}>Save to your project</div>
+                <code className={styles.codeLine}>
+                  .agents/skills/{skillName || "design-system"}/SKILL.md
+                </code>
+                <div className={styles.stepNote}>
+                  Cursor, Copilot, Windsurf, and Claude Code all pick this up automatically.
+                </div>
+              </div>
+            </div>
+            <div className={styles.installStep}>
+              <div className={styles.stepNum}>2</div>
+              <div className={styles.stepBody}>
+                <div className={styles.stepLabel}>Start building — your agent now knows your design system</div>
+                <div className={styles.stepNote}>
+                  Any UI generation in this project will follow the color rules, component patterns, and anti-patterns extracted from your screens.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
