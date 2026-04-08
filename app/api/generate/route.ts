@@ -77,16 +77,27 @@ Rendered screens follow:`,
 
   const response = await client.messages.create({
     model: "claude-sonnet-4-6",
-    max_tokens: 4000,
+    max_tokens: 6000,
     messages: [{ role: "user", content }],
   });
 
-  const text = response.content
+  const raw = response.content
     .filter((b) => b.type === "text")
     .map((b) => (b as Anthropic.TextBlock).text)
     .join("");
 
-  return NextResponse.json({ skill: text });
+  function parseResponse(text: string): { tokensCss: string; skillMd: string } {
+    const tokensCss = text.split("===TOKENS_CSS===")[1]?.split("===SKILL_MD===")[0]?.trim() ?? "";
+    const skillMd = text.split("===SKILL_MD===")[1]?.trim() ?? "";
+    return { tokensCss, skillMd };
+  }
+
+  const { tokensCss, skillMd } = parseResponse(raw);
+
+  if (!tokensCss) return NextResponse.json({ error: "Failed to parse tokens.css from response." }, { status: 500 });
+  if (!skillMd) return NextResponse.json({ error: "Failed to parse SKILL.md from response." }, { status: 500 });
+
+  return NextResponse.json({ tokensCss, skillMd });
 }
 
 export const POST = withSecurity(handler);

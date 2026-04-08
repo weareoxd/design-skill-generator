@@ -79,8 +79,11 @@ export function SkillGenerator() {
   const [skillName, setSkillName] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set(OPTS.map((o) => o.id)));
   const [status, setStatus] = useState<Status>(null);
-  const [output, setOutput] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [tokensCss, setTokensCss] = useState("");
+  const [skillMd, setSkillMd] = useState("");
+  const [outputTab, setOutputTab] = useState<"skill" | "tokens">("skill");
+  const [copiedSkill, setCopiedSkill] = useState(false);
+  const [copiedTokens, setCopiedTokens] = useState(false);
 
   // --- Screenshot handlers ---
   const loadFiles = useCallback((files: FileList | File[]) => {
@@ -192,7 +195,8 @@ export function SkillGenerator() {
   const generate = async () => {
     const screenCount = tab === "screenshots" ? images.length : selectedFrameIds.size;
     setStatus({ type: "loading", msg: `Analyzing ${screenCount > 1 ? `${screenCount} screens` : "design"}...` });
-    setOutput("");
+    setSkillMd("");
+    setTokensCss("");
 
     try {
       const body =
@@ -223,9 +227,11 @@ export function SkillGenerator() {
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      if (!data.skill) throw new Error("Empty response");
+      if (!data.skillMd || !data.tokensCss) throw new Error("Empty response");
 
-      setOutput(data.skill);
+      setSkillMd(data.skillMd);
+      setTokensCss(data.tokensCss);
+      setOutputTab("skill");
       setStatus({ type: "done", msg: "" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unknown error";
@@ -233,18 +239,34 @@ export function SkillGenerator() {
     }
   };
 
-  const copy = () => {
-    navigator.clipboard.writeText(output);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const copySkill = () => {
+    navigator.clipboard.writeText(skillMd);
+    setCopiedSkill(true);
+    setTimeout(() => setCopiedSkill(false), 1500);
   };
 
-  const download = () => {
-    const blob = new Blob([output], { type: "text/markdown" });
+  const copyTokens = () => {
+    navigator.clipboard.writeText(tokensCss);
+    setCopiedTokens(true);
+    setTimeout(() => setCopiedTokens(false), 1500);
+  };
+
+  const downloadSkill = () => {
+    const blob = new Blob([skillMd], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `${skillName || "design-system"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadTokens = () => {
+    const blob = new Blob([tokensCss], { type: "text/css" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "tokens.css";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -500,42 +522,67 @@ export function SkillGenerator() {
       )}
 
       {/* Output */}
-      {output && (
+      {(skillMd || tokensCss) && (
         <div className={styles.outputSection}>
-          <div className={styles.outputHeader}>
-            <span className={styles.outputPill}>{skillName || "design-system"}.md</span>
-            <div className={styles.outputActions}>
-              <button className={styles.actionBtn} onClick={copy}>
-                {copied ? "Copied!" : "Copy"}
-              </button>
-              <button className={styles.downloadBtn} onClick={download}>
-                ↓ Download SKILL.md
-              </button>
+          <div className={styles.outputTabs}>
+            <button
+              className={`${styles.outputTab} ${outputTab === "skill" ? styles.outputTabActive : ""}`}
+              onClick={() => setOutputTab("skill")}
+            >
+              SKILL.md
+            </button>
+            <button
+              className={`${styles.outputTab} ${outputTab === "tokens" ? styles.outputTabActive : ""}`}
+              onClick={() => setOutputTab("tokens")}
+            >
+              tokens.css
+            </button>
+            <div className={styles.outputTabActions}>
+              {outputTab === "skill" ? (
+                <>
+                  <button className={styles.actionBtn} onClick={copySkill}>{copiedSkill ? "Copied!" : "Copy"}</button>
+                  <button className={styles.downloadBtn} onClick={downloadSkill}>↓ Download SKILL.md</button>
+                </>
+              ) : (
+                <>
+                  <button className={styles.actionBtn} onClick={copyTokens}>{copiedTokens ? "Copied!" : "Copy"}</button>
+                  <button className={styles.downloadBtn} onClick={downloadTokens}>↓ Download tokens.css</button>
+                </>
+              )}
             </div>
           </div>
-          <pre className={styles.outputBox}>{output}</pre>
+          <pre className={styles.outputBox}>
+            {outputTab === "skill" ? skillMd : tokensCss}
+          </pre>
 
           <div className={styles.installBox}>
             <div className={styles.installTitle}>How to install</div>
             <div className={styles.installStep}>
               <div className={styles.stepNum}>1</div>
               <div className={styles.stepBody}>
-                <div className={styles.stepLabel}>Save to your project</div>
-                <code className={styles.codeLine}>
-                  .agents/skills/{skillName || "design-system"}/SKILL.md
-                </code>
+                <div className={styles.stepLabel}>Save tokens.css to your project</div>
+                <code className={styles.codeLine}>src/styles/tokens.css</code>
                 <div className={styles.stepNote}>
-                  Cursor, Copilot, Windsurf, and Claude Code all pick this up automatically.
+                  Import it once at the root of your app — <code>import &apos;./tokens.css&apos;</code> or <code>@import &apos;./tokens.css&apos;</code> in your global stylesheet.
                 </div>
               </div>
             </div>
             <div className={styles.installStep}>
               <div className={styles.stepNum}>2</div>
               <div className={styles.stepBody}>
-                <div className={styles.stepLabel}>Start building — your agent now knows your design system</div>
+                <div className={styles.stepLabel}>Save SKILL.md to your project</div>
+                <code className={styles.codeLine}>
+                  .agents/skills/{skillName || "design-system"}/SKILL.md
+                </code>
                 <div className={styles.stepNote}>
-                  Any UI generation in this project will follow the color rules, component patterns, and anti-patterns extracted from your screens.
+                  Cursor, Copilot, Windsurf, and Claude Code pick this up automatically.
                 </div>
+              </div>
+            </div>
+            <div className={styles.installStep}>
+              <div className={styles.stepNum}>3</div>
+              <div className={styles.stepBody}>
+                <div className={styles.stepLabel}>Start building — your agent knows your design system and your codebase has the token values</div>
               </div>
             </div>
           </div>

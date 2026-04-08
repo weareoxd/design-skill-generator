@@ -12,34 +12,34 @@ Example output format:
   --color-card-border: #e5e7eb;
 }`,
 
-  components: `COMPONENTS: Describe every recurring component visible across the screens as a mini CSS spec block. Cover every component — cards, buttons, nav, inputs, badges, tables, charts, etc.
+  components: `COMPONENTS: Describe every recurring component visible across the screens as a mini CSS spec block. Cover every component — cards, buttons, nav, inputs, badges, tables, charts, etc. Reference CSS variables from tokens.css rather than hardcoding hex values.
 
 Example output format:
 Stat card:
   background: var(--color-card-bg)
   border-top: 3px solid {category-accent}
-  border-radius: 0px
-  padding: 20px 24px
-  box-shadow: none
+  border-radius: var(--card-border-radius)
+  padding: var(--spacing-card-padding)
+  box-shadow: var(--card-shadow)
 
 Primary button:
   background: var(--color-accent-primary)
-  border-radius: 4px
-  padding: 8px 16px
-  font-size: 14px
-  font-weight: 600
+  border-radius: var(--button-border-radius)
+  padding: var(--spacing-button-padding)
+  font-size: var(--font-size-button)
+  font-weight: var(--font-weight-button)
   text-transform: none`,
 
-  spacing: `SPACING & LAYOUT: Extract concrete values only — no ranges, no approximations.
+  spacing: `SPACING & LAYOUT: Extract concrete values only — no ranges, no approximations. Reference CSS variables from tokens.css.
 
 Example output format:
-Page max-width: 1280px
-Content padding: 32px 40px
-Card gap: 16px
-Nav height: 56px
-Section gap: 48px
+Page max-width: var(--spacing-page-max-width)
+Content padding: var(--spacing-content-padding)
+Card gap: var(--spacing-card-gap)
+Nav height: var(--spacing-nav-height)
+Section gap: var(--spacing-section-gap)
 Grid columns: 12
-Grid gutter: 24px`,
+Grid gutter: var(--spacing-grid-gutter)`,
 
   antipatterns: `ANTI-PATTERNS: List what this design explicitly avoids. Reference specific things visible in the screens — not generic advice. What generic AI UI tropes does it reject? What visual decisions are conspicuously absent? Be opinionated and specific.`,
 
@@ -70,6 +70,31 @@ Include exact color changes, border changes, cursor value, and any transition. I
 If no animations are present, state "no motion — this system is static" explicitly.`,
 
   `RESPONSIVE BEHAVIOUR (always required): Describe how the layout changes across breakpoints. What collapses, what stacks, what disappears. If only one viewport is visible, note that and infer from the layout structure what breakpoints likely exist.`,
+
+  `SEMANTIC COLOR GROUPS (always required): Look for colors that are used as a system — where the same set of colors appears repeatedly to represent categories, states, or entity types. Document each as a named group.
+
+Format:
+Named color groups:
+  family:
+    background: #d6ede6
+    text: #1a2b4a
+    accent: #2e7d5e
+    button: #1a2b4a
+  criminal:
+    background: #d6e8f5
+    text: #1a2b4a
+    accent: #1a56a0
+    button: #1a2b4a
+  /* etc */
+
+If no semantic color groups exist, write "No semantic color groups — single theme system".
+
+Also add each semantic color to the :root {} block in tokens.css using the group name as a prefix:
+  --color-family-bg: #d6ede6;
+  --color-family-text: #1a2b4a;
+  --color-family-accent: #2e7d5e;
+  --color-criminal-bg: #d6e8f5;
+  /* etc */`,
 ];
 
 function buildPrompt(opts: string[], skillName: string, screenCount: number, hasFigmaData: boolean): string {
@@ -85,6 +110,8 @@ function buildPrompt(opts: string[], skillName: string, screenCount: number, has
 
   return `Output ONLY the SKILL.md file. No preamble, no analysis, no thinking out loud, no explanation before or after. Do not write sentences like "I'll analyze..." or "Here is the skill file". Start your response with the --- frontmatter delimiter and end it with the last line of the Quick reference table. Nothing else.
 
+Output exactly two files separated by delimiters. First the tokens.css file preceded by ===TOKENS_CSS===, then the SKILL.md preceded by ===SKILL_MD===. No other text. Nothing before ===TOKENS_CSS=== and nothing after the last line of the SKILL.md.
+
 You are a senior design systems engineer. ${contextNote}
 
 Extract the following:
@@ -92,8 +119,61 @@ ${selectedSections}
 
 ${alwaysSections}
 
-Output a complete SKILL.md using the exact structure below. Fill every section — no placeholders.
+The tokens.css file must be a complete :root {} block containing every extracted value as a CSS custom property — colors, font sizes, font weights, spacing values, border radii, shadow definitions, z-index scale. Group them with comments:
 
+/* Colors */
+--color-nav-bg: #1a2b4a;
+
+/* Typography */
+--font-size-page-title: 32px;
+--font-weight-page-title: 700;
+
+/* Spacing */
+--spacing-card-padding: 20px 24px;
+--spacing-section-gap: 32px;
+
+/* Components */
+--card-border-radius: 0px;
+--card-shadow: none;
+--card-border-top-width: 3px;
+
+/* Z-index */
+--z-nav: 100;
+--z-modal: 200;
+
+/* Semantic color groups */
+--color-{group}-bg: ...;
+--color-{group}-text: ...;
+--color-{group}-accent: ...;
+--color-{group}-button: ...;
+
+The SKILL.md should reference these variables throughout rather than hardcoding hex values — e.g. background: var(--color-nav-bg) in component specs.
+
+Output structure:
+
+===TOKENS_CSS===
+:root {
+  /* Colors */
+  --color-...: ...;
+
+  /* Semantic color groups */
+  --color-{group}-bg: ...;
+  --color-{group}-text: ...;
+  --color-{group}-accent: ...;
+
+  /* Typography */
+  --font-size-...: ...;
+
+  /* Spacing */
+  --spacing-...: ...;
+
+  /* Components */
+  --...: ...;
+
+  /* Z-index */
+  --z-...: ...;
+}
+===SKILL_MD===
 ---
 name: ${name}
 description: [1 sentence: when should an AI coding agent load this skill?]
@@ -109,15 +189,16 @@ description: [1 sentence: when should an AI coding agent load this skill?]
 
 ## CSS variables
 
-\`\`\`css
-:root {
-  /* Paste the full CSS custom properties block here — every color, ready to copy into a stylesheet */
-}
-\`\`\`
+See tokens.css — import it at the root of your app.
 
 ## Color system
 
-[Full :root {} block with semantic role names. Then a short note on colors that are never used.]
+[Semantic role names and their token names. Note colors that are never used.]
+
+## Semantic color groups
+
+[Named groups with background, text, accent, and button colors per category.
+Or "No semantic color groups — single theme system" if not applicable.]
 
 ## Typography
 
@@ -125,7 +206,7 @@ description: [1 sentence: when should an AI coding agent load this skill?]
 
 ## Component rules
 
-[Every component as a mini CSS spec block — background, border, border-radius, padding, shadow, font]
+[Every component as a mini CSS spec block — reference var(--token-name) throughout]
 
 ## Interaction states
 
@@ -145,7 +226,7 @@ description: [1 sentence: when should an AI coding agent load this skill?]
 
 ## Spacing & layout
 
-[Concrete values only: page max-width, content padding, card gap, nav height, grid columns, gutter]
+[Concrete values only: page max-width, content padding, card gap, nav height, grid columns, gutter — reference var(--token-name)]
 
 ## Hard no — never do these
 
@@ -155,10 +236,10 @@ description: [1 sentence: when should an AI coding agent load this skill?]
 
 | Property | Value |
 |----------|-------|
-| Primary color | ... |
-| Border radius | ... |
+| Primary color | var(--color-accent-primary) |
+| Border radius | var(--card-border-radius) |
 | Font | ... |
-| Shadow | ... |
+| Shadow | var(--card-shadow) |
 | Spacing base | ... |
 
 ---
