@@ -1,12 +1,24 @@
-# skill-gen
+# Design Skills Generator
 
-Extracts a `SKILL.md` design system file from a screenshot or description, using Claude.
+AI agents that generate UI are working blind. They invent color values, get spacing wrong, and produce components that look nothing like your design system — not because the model isn't capable, but because it lacks the right context. Design files encode intent visually, and style guides are written for human designers. Neither gives an agent what it actually needs: a clear, reasoned description of how your design system behaves.
+
+Design Skills Generator bridges that gap. Give it a screenshot, a Figma URL, or a description of your design system, and it produces a `SKILL.md` — a structured, agent-readable file that captures your visual language: how color is used semantically, what spacing rules apply, which patterns are off-limits, and why. Drop it into your project and any AI coding agent picks it up automatically, before a component library exists, before anything is built.
+
+## Environment variables
+
+| Variable | Required | Description |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Yes | Enables Claude models |
+| `OPENAI_API_KEY` | No | Enables OpenAI models in the UI |
+| `GOOGLE_API_KEY` | No | Enables Google Gemini models in the UI |
+
+All keys are server-side only — used in `app/api/generate/route.ts` and never exposed to the browser.
 
 ## Local dev
 
 ```bash
 cp .env.example .env.local
-# add your ANTHROPIC_API_KEY to .env.local
+# add API keys to .env.local
 
 npm install
 npm run dev
@@ -16,50 +28,13 @@ npm run dev
 ## Docker
 
 ```bash
-docker build -t skill-gen .
-docker run -p 3000:3000 -e ANTHROPIC_API_KEY=sk-ant-... skill-gen
+docker build -t design-skills-gen .
+docker run -p 3000:3000 \
+  -e ANTHROPIC_API_KEY=sk-ant-... \
+  -e OPENAI_API_KEY=sk-... \
+  design-skills-gen
 ```
-
-## ECS deployment
-
-1. **Build and push to ECR**
-```bash
-aws ecr create-repository --repository-name skill-gen
-docker build -t skill-gen .
-docker tag skill-gen:latest <account>.dkr.ecr.<region>.amazonaws.com/skill-gen:latest
-docker push <account>.dkr.ecr.<region>.amazonaws.com/skill-gen:latest
-```
-
-2. **Store the API key in Secrets Manager**
-```bash
-aws secretsmanager create-secret \
-  --name skill-gen/anthropic-api-key \
-  --secret-string "sk-ant-..."
-```
-
-3. **ECS task definition** — set the environment variable:
-```json
-{
-  "environment": [],
-  "secrets": [
-    {
-      "name": "ANTHROPIC_API_KEY",
-      "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:skill-gen/anthropic-api-key"
-    }
-  ]
-}
-```
-
-4. **Port mapping**: container port `3000`, host port `3000` (or behind an ALB on 80/443).
-
-## How the API key works
-
-The key lives only in the Next.js server process — it's used in `app/api/generate/route.ts` which runs server-side. The browser never sees it. For ECS, pull it from Secrets Manager rather than hardcoding it in the task definition.
 
 ## Output
 
-The generated `SKILL.md` can be placed at:
-- `CLAUDE.md` (Claude Code auto-reads this)
-- `.claude/skills/design-system.md` (referenced from CLAUDE.md)
-- `.cursorrules` (Cursor)
-- `.github/copilot-instructions.md` (GitHub Copilot)
+Place the generated `SKILL.md` at `.agents/skills/` — this location is picked up automatically across AI coding tools.
