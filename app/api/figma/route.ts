@@ -3,6 +3,28 @@ import { validateFigmaToken, parseFigmaUrl, withSecurity, safeLog } from "@/lib/
 
 const FIGMA_API = "https://api.figma.com/v1";
 
+// Allowlist of hosts that Figma uses to serve rendered images.
+// Only these hosts are permitted in server-side fetch calls to prevent SSRF.
+const FIGMA_IMAGE_HOSTS = new Set([
+  "figma-alpha-api.s3.us-west-2.amazonaws.com",
+  "s3-us-west-2.amazonaws.com",
+  "figma.com",
+]);
+
+function isFigmaImageUrl(raw: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(raw);
+    if (protocol !== "https:") return false;
+    return (
+      FIGMA_IMAGE_HOSTS.has(hostname) ||
+      hostname.endsWith(".figma.com") ||
+      hostname.endsWith(".figmausercontent.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function figmaGet(path: string, token: string) {
   const res = await fetch(`${FIGMA_API}${path}`, {
     headers: { "X-Figma-Token": token },
@@ -97,7 +119,7 @@ async function handler(req: NextRequest) {
       await Promise.all(
         frames.map(async (frame) => {
           const url = imageMap[frame.id];
-          if (!url) return null;
+          if (!url || !isFigmaImageUrl(url)) return null;
           try {
             const imgRes = await fetch(url);
             const buffer = await imgRes.arrayBuffer();
