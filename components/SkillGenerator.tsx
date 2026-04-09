@@ -340,7 +340,7 @@ export function SkillGenerator() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${skillName || "design-system"}.md`;
+    a.download = "SKILL.md";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -617,7 +617,7 @@ export function SkillGenerator() {
       </div>
 
       {/* Skill name */}
-      <div className={styles.sectionLabel}>Output filename</div>
+      <div className={styles.sectionLabel}>Skill name</div>
       <input
         className={styles.input}
         type="text"

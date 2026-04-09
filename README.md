@@ -4,6 +4,8 @@ AI agents that generate UI are working blind. They invent color values, get spac
 
 Design Skills Generator bridges that gap. Give it a screenshot, a Figma URL, or a description of your design system, and it produces a `SKILL.md` — a structured, agent-readable file that captures your visual language: how color is used semantically, what spacing rules apply, which patterns are off-limits, and why. Drop it into your project and any AI coding agent picks it up automatically, before a component library exists, before anything is built.
 
+![Design Skills Generator](docs/images/design-skills-gen.png)
+
 ## Environment variables
 
 | Variable | Required | Description |
