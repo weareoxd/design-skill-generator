@@ -387,6 +387,22 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 [Spec table — one row per text style: Style name / font-family / size / weight / color / line-height / letter-spacing / transform]
 
+## Iconography
+
+[Style, size scale, stroke weight, color rules, label rules]
+
+## Spacing & layout
+
+[Concrete values only: page max-width, content padding, card gap, nav height, grid columns, gutter — reference var(--token-name)]
+
+## Navigation patterns
+
+[Primary nav, breadcrumbs, sidebar nav, tabs — all with specific values]
+
+## Hard no — never do these
+
+[Specific banned patterns referenced to what's visible in the screens]
+
 ## Component rules
 
 [Every component as a mini CSS spec block — reference var(--token-name) throughout]
@@ -403,21 +419,9 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 [Breakpoint behaviour — what collapses, stacks, or disappears at each breakpoint]
 
-## Iconography
-
-[Style, size scale, stroke weight, color rules, label rules]
-
-## Spacing & layout
-
-[Concrete values only: page max-width, content padding, card gap, nav height, grid columns, gutter — reference var(--token-name)]
-
 ## Page layout templates
 
 [Per page-type layout specs]
-
-## Navigation patterns
-
-[Primary nav, breadcrumbs, sidebar nav, tabs — all with specific values]
 
 ## Forms
 
@@ -434,10 +438,6 @@ Or "No semantic color groups — single theme system" if not applicable.]
 ## Imagery & media
 
 [Hero, content, thumbnail patterns — or "No imagery patterns"]
-
-## Hard no — never do these
-
-[Specific banned patterns referenced to what's visible in the screens]
 
 ## Quick reference
 

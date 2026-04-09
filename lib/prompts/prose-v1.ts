@@ -137,6 +137,22 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 [Font families, hierarchy rules, forbidden choices]
 
+## Iconography
+
+[Icon style, size scale, stroke weight, color rules, label rules]
+
+## Spacing & layout
+
+[Spatial rhythm, grid, density — using var(--token-name)]
+
+## Navigation patterns
+
+[Primary nav, breadcrumbs, sidebar nav, tabs — all with specific values]
+
+## Hard no — never do these
+
+[Specific banned patterns]
+
 ## Component rules
 
 [Every component with specific px values — radius, shadow, padding — using var(--token-name)]
@@ -153,21 +169,9 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 [How the layout adapts across breakpoints]
 
-## Iconography
-
-[Icon style, size scale, stroke weight, color rules, label rules]
-
-## Spacing & layout
-
-[Spatial rhythm, grid, density — using var(--token-name)]
-
 ## Page layout templates
 
 [Per page-type layout specs]
-
-## Navigation patterns
-
-[Primary nav, breadcrumbs, sidebar nav, tabs — all with specific values]
 
 ## Forms
 
@@ -184,10 +188,6 @@ Or "No semantic color groups — single theme system" if not applicable.]
 ## Imagery & media
 
 [Hero, content, thumbnail patterns — or "No imagery patterns"]
-
-## Hard no — never do these
-
-[Specific banned patterns]
 
 ## Quick reference
 
