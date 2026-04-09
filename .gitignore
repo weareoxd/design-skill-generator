@@ -33,3 +33,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# DevPack local guide
+.devpack/
+
+# ship-safe scanner
+.ship-safe/
+ship-safe-report.html
