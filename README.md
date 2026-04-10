@@ -1,31 +1,72 @@
+<div align="center">
+
+<img src="docs/images/oxd-space.png" alt="OXD" />
+
 # Design Skills Generator
 
-AI agents that generate UI are working blind. They invent color values, get spacing wrong, and produce components that look nothing like your design system — not because the model isn't capable, but because it lacks the right context. Design files encode intent visually, and style guides are written for human designers. Neither gives an agent what it actually needs: a clear, reasoned description of how your design system behaves.
+Turn a screenshot or Figma URL into a `SKILL.md` — a structured file that gives AI coding agents accurate context about your design system before a component library exists.
 
-Design Skills Generator bridges that gap. Give it a screenshot, a Figma URL, or a description of your design system, and it produces a `SKILL.md` — a structured, agent-readable file that captures your visual language: how color is used semantically, what spacing rules apply, which patterns are off-limits, and why. Drop it into your project and any AI coding agent picks it up automatically, before a component library exists, before anything is built.
+[![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
+[![Last Commit](https://img.shields.io/github/last-commit/weareoxd/design-skill-generator)](https://github.com/weareoxd/design-skill-generator/commits/main)
+[![Issues](https://img.shields.io/github/issues/weareoxd/design-skill-generator)](https://github.com/weareoxd/design-skill-generator/issues)
 
-![Design Skills Generator](docs/images/design-skills-gen.png)
+[Report Bug](https://github.com/weareoxd/design-skill-generator/issues) · [Request Feature](https://github.com/weareoxd/design-skill-generator/issues)
 
-## Environment variables
+<img src="docs/images/design-skills-gen.png" alt="Design Skills Generator screenshot" width="500" />
 
-| Variable | Required | Description |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | Yes | Enables Claude models |
-| `OPENAI_API_KEY` | No | Enables OpenAI models in the UI |
-| `GOOGLE_API_KEY` | No | Enables Google Gemini models in the UI |
+</div>
 
-All keys are server-side only — used in `app/api/generate/route.ts` and never exposed to the browser.
+## About
 
-## Local dev
+AI agents generating UI work blind — they invent color values, get spacing wrong, and produce components that look nothing like your design system. Not because the model isn't capable, but because it has no context.
+
+Design Skills Generator gives it that context. Upload a screenshot or Figma URL and it produces a `SKILL.md` capturing your visual language: how color is used semantically, what spacing rules apply, which patterns are off-limits, and why. Drop the file into your project and any AI coding agent picks it up automatically.
+
+
+
+## Quickstart
+
+**Prerequisites:** Node.js 18+, an Anthropic API key ([get one here](https://console.anthropic.com/))
 
 ```bash
 cp .env.example .env.local
-# add API keys to .env.local
+# add your ANTHROPIC_API_KEY to .env.local
 
 npm install
 npm run dev
 # → http://localhost:3000
 ```
+
+Upload a screenshot or paste a Figma URL, select which sections to extract, and download the generated `SKILL.md`.
+
+
+
+## Place the output
+
+```
+your-project/
+└── .agents/
+    └── skills/
+        └── your-design-system/
+            ├── SKILL.md
+            └── tokens.css
+```
+
+The `.agents/skills/` path is picked up automatically by Claude Code and other AI coding tools.
+
+
+
+## Environment variables
+
+| Variable | Required | Description |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Yes | Powers generation (Claude models) |
+| `OPENAI_API_KEY` | No | Enables OpenAI models in the model picker |
+| `GOOGLE_API_KEY` | No | Enables Gemini models in the model picker |
+
+All keys are server-side only and never exposed to the browser.
+
+
 
 ## Docker
 
@@ -33,10 +74,37 @@ npm run dev
 docker build -t design-skills-gen .
 docker run -p 3000:3000 \
   -e ANTHROPIC_API_KEY=sk-ant-... \
-  -e OPENAI_API_KEY=sk-... \
   design-skills-gen
 ```
 
-## Output
 
-Place the generated `SKILL.md` at `.agents/skills/` — this location is picked up automatically across AI coding tools.
+
+## What it does and doesn't do
+
+**Does:** Extract visual rules from screenshots and Figma frames — colors, typography, spacing, component patterns, navigation, iconography, and anti-patterns — and write them as agent-readable markdown with a companion `tokens.css`.
+
+**Doesn't:** Generate component code, sync with your design tool in real time, or replace a full design token pipeline. It's a one-shot extraction tool, not a live bridge.
+
+
+
+## Development
+
+```bash
+npm run dev     # start dev server
+npm run build   # production build
+npm run lint    # lint
+```
+
+Prompts live in `lib/prompts/`. There are two prompt strategies — `spec-v1` (structured CSS specs) and `prose-v1` (narrative style) — each in their own file with extraction instructions and an output template.
+
+
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+
+
+## License
+
+MIT — see [LICENSE](LICENSE).
