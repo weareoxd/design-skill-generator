@@ -70,11 +70,14 @@ async function callModel(
       return { type: "text" as const, text: c.text ?? "" };
     });
 
-    const response = await anthropic.messages.create({
-      model: modelId,
-      max_tokens: maxTokens,
-      messages: [{ role: "user", content: anthropicContent }],
-    });
+    const response = await anthropic.messages.create(
+      {
+        model: modelId,
+        max_tokens: maxTokens,
+        messages: [{ role: "user", content: anthropicContent }],
+      },
+      { headers: { "anthropic-beta": "output-128k-2025-02-19" } }
+    );
 
     return response.content
       .filter((b) => b.type === "text")
@@ -199,7 +202,7 @@ Rendered screens follow:`,
     ),
   });
 
-  const raw = await callModel(modelId, content, 6000);
+  const raw = await callModel(modelId, content, model.maxOutputTokens);
 
   function parseResponse(text: string): { tokensCss: string; skillMd: string } {
     const rawCss = text.split("===TOKENS_CSS===")[1]?.split("===SKILL_MD===")[0]?.trim() ?? "";

@@ -8,6 +8,7 @@ export type Model = {
   maxImageSizeBytes: number | null; // null = no practical limit
   requiresImageResize: boolean;
   maxImagesPerRequest: number;
+  maxOutputTokens: number;
 };
 
 export const MODELS: Model[] = [
@@ -19,6 +20,7 @@ export const MODELS: Model[] = [
     maxImageSizeBytes: 5 * 1024 * 1024,
     requiresImageResize: true,
     maxImagesPerRequest: 10,
+    maxOutputTokens: 16000,
   },
   {
     id: "claude-opus-4-6",
@@ -28,6 +30,7 @@ export const MODELS: Model[] = [
     maxImageSizeBytes: 5 * 1024 * 1024,
     requiresImageResize: true,
     maxImagesPerRequest: 10,
+    maxOutputTokens: 16000,
   },
   {
     id: "gpt-4o",
@@ -37,6 +40,7 @@ export const MODELS: Model[] = [
     maxImageSizeBytes: null,
     requiresImageResize: false,
     maxImagesPerRequest: 10,
+    maxOutputTokens: 8000,
   },
   {
     id: "gemini-2.5-flash",
@@ -46,6 +50,7 @@ export const MODELS: Model[] = [
     maxImageSizeBytes: null,
     requiresImageResize: false,
     maxImagesPerRequest: 10,
+    maxOutputTokens: 8000,
   },
   {
     id: "gemini-2.5-pro",
@@ -55,6 +60,7 @@ export const MODELS: Model[] = [
     maxImageSizeBytes: null,
     requiresImageResize: false,
     maxImagesPerRequest: 10,
+    maxOutputTokens: 8000,
   },
 ];
 

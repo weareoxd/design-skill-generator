@@ -41,7 +41,13 @@ Section gap: var(--spacing-section-gap)
 Grid columns: 12
 Grid gutter: var(--spacing-grid-gutter)`,
 
-  antipatterns: `ANTI-PATTERNS: List what this design explicitly avoids. Reference specific things visible in the screens — not generic advice. What generic AI UI tropes does it reject? What visual decisions are conspicuously absent? Be opinionated and specific.`,
+  antipatterns: `DO'S & DON'TS: Provide 6-10 paired rules — for each constraint, give both the prohibition and its positive counterpart. Reference specific values visible in the screens. Be opinionated and specific, not generic.
+
+Format:
+Do: Use [specific thing] in [specific context] — e.g. "Use Ferrari Red (#ff0000) exclusively for primary CTAs and hover states"
+Don't: [specific thing in specific context] — e.g. "Don't scatter Ferrari Red as a theme color — it signals action, not brand presence"
+
+Cover the most distinctive decisions: color use, border treatment, shadow philosophy, border-radius choices (and which radius applies to which component type), typography constraints, spacing density, component-level rules (button styles, card variants, badge shapes), and anything that makes this system's identity non-negotiable.`,
 
   iconography: `ICONOGRAPHY: Extract the icon system from the screens. Specify:
 - Style: outline / filled / duotone / other
@@ -115,12 +121,22 @@ If none of these patterns are visible, write "No data display patterns visible �
 };
 
 const ALWAYS_INCLUDED_PROMPTS = [
+  `VISUAL THEME & ATMOSPHERE (always required): In 200-300 words, describe the design system's philosophy, emotional intent, and visual identity. What metaphor or reference guides it (e.g. "editorial magazine", "minimalist engineering", "warm approachability", "blank canvas")? What aesthetic decisions are most distinctive? What feeling does the system create and why? Be specific — reference the actual visual evidence: specific colors, border treatments, shadow approach, typography choices.
+
+Then provide a Key Characteristics bullet list (6-10 items) that summarizes the system's non-negotiable identity traits. Each bullet should reference a specific value or pattern visible in the screens (e.g. "Warm neutral grays with yellow-brown undertones (#f6f5f4) — never blue-gray", "Ultra-thin 1px rgba(0,0,0,0.1) borders — borders as whispers not walls").`,
+
   `TYPOGRAPHY (always required): Extract every text style as a spec table. One row per text style visible across the screens. No prose.
 
 | Style name | font-family | size | weight | color | line-height | letter-spacing | transform |
 |------------|-------------|------|--------|-------|-------------|----------------|-----------|
 
-Cover every distinct text style. Note any forbidden font choices (e.g. no italic, no serif, no sizes below 11px).`,
+Cover every distinct text style — from display hero down to micro-labels. Include rem equivalents where the px size is notable (e.g. 64px / 4rem).
+
+Then add a Typography Principles subsection:
+- How does letter-spacing scale across sizes? (provide the formula or anchor points)
+- What is the weight distribution philosophy? (which weights are used and when)
+- What OpenType features are enabled and why?
+- What is forbidden? (no italic, no serif, minimum size, etc.)`,
 
   `INTERACTION STATES (always required): For every interactive component (buttons, inputs, links, nav items), specify each state as a mini diff:
   default → hover → focus → active → disabled
@@ -131,7 +147,19 @@ Include exact color changes, border changes, cursor value, and any transition. I
 |---------|----------|----------|--------|
 If no animations are present, state "no motion — this system is static" explicitly.`,
 
-  `RESPONSIVE BEHAVIOUR (always required): Describe how the layout changes across breakpoints. What collapses, what stacks, what disappears. If only one viewport is visible, note that and infer from the layout structure what breakpoints likely exist.`,
+  `RESPONSIVE BEHAVIOUR (always required): Document breakpoints with exact pixel widths and describe what changes at each.
+
+| Breakpoint | Width range | Layout changes |
+|------------|-------------|----------------|
+
+For each breakpoint include:
+- Which components collapse, stack, or hide
+- Specific text size scaling (e.g. "hero 64px → 40px → 26px on mobile")
+- Padding and spacing changes (e.g. "section padding 80px → 48px → 24px")
+- Navigation changes (hamburger, collapse, etc.)
+- Image/media scaling strategy
+
+If only one viewport is visible, note that and infer from layout structure.`,
 
   `SEMANTIC COLOR GROUPS (always required): Look for colors that are used as a system — where the same set of colors appears repeatedly to represent categories, states, or entity types. Document each as a named group.
 
@@ -250,6 +278,20 @@ Thumbnail/card images:
   border-radius: Xpx
 
 If no images are present across any screen write "No imagery patterns — text-only system".`,
+
+  `AGENT ITERATION GUIDE (always required): Write 7-10 numbered rules that an AI coding agent must follow when building with this design system. These are system-specific — not generic best practices. Reference actual values and patterns from the screens.
+
+Each rule must be:
+- Actionable (tells the agent what to do or not do)
+- Specific (references a hex value, px measurement, or named pattern)
+- Explanatory (includes the "why" in brief)
+
+Example format:
+1. Always use warm neutrals — the gray scale carries yellow-brown undertones (#f6f5f4, #615d59, #a39e98), never blue-gray. Blue-gray breaks the warmth that defines this system.
+2. Letter-spacing scales with font size: -2.125px at 64px, -1.875px at 54px, normal at 16px and below. Never apply negative tracking to body text.
+3. Borders are whispers: 1px solid rgba(0,0,0,0.1) — never heavier. A 2px border destroys the lightness.
+
+Cover the most critical constraints: color use, border philosophy, shadow rules, typography scaling, spacing density, radius system (which radius values apply to which component types), component-specific rules (how buttons, cards, badges, inputs behave differently from each other), what to never reach for.`,
 ];
 
 function buildPrompt(opts: string[], skillName: string, screenCount: number, hasFigmaData: boolean): string {
@@ -364,7 +406,13 @@ description: [1 sentence: when should an AI coding agent load this skill?]
 
 # ${name}
 
-[2-3 sentence overview of the design philosophy and what makes it distinctive]
+## Visual theme & atmosphere
+
+[200-300 words describing the design philosophy, emotional intent, and visual identity. Reference specific colors, border treatments, shadow approach, and typography choices visible in the screens.]
+
+**Key characteristics:**
+- [specific trait with value — e.g. "Warm neutral grays (#f6f5f4) — yellow-brown undertones, never blue-gray"]
+- [6-10 bullets total]
 
 ## Design personality
 
@@ -376,7 +424,7 @@ See tokens.css — import it at the root of your app.
 
 ## Color system
 
-[Semantic role names and their token names. Note colors that are never used.]
+[Semantic role names and their token names, organized by layer: Primary / Brand Secondary / Neutral Scale / Semantic Accents / Interactive / Shadows & Depth. Note colors that are never used.]
 
 ## Semantic color groups
 
@@ -387,6 +435,10 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 [Spec table — one row per text style: Style name / font-family / size / weight / color / line-height / letter-spacing / transform]
 
+### Typography principles
+
+[Letter-spacing scaling formula, weight distribution philosophy, OpenType features, forbidden choices]
+
 ## Iconography
 
 [Style, size scale, stroke weight, color rules, label rules]
@@ -395,17 +447,15 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 [Concrete values only: page max-width, content padding, card gap, nav height, grid columns, gutter — reference var(--token-name)]
 
+[Whitespace philosophy: how does whitespace function in this system? How do sections relate through space? What visual pacing or alternation creates rhythm?]
+
 ## Navigation patterns
 
 [Primary nav, breadcrumbs, sidebar nav, tabs — all with specific values]
 
-## Hard no — never do these
+## Do's & don'ts
 
-[Specific banned patterns referenced to what's visible in the screens]
-
-## Component rules
-
-[Every component as a mini CSS spec block — reference var(--token-name) throughout]
+[6-10 paired rules: each with a Do and a Don't, referencing specific values and patterns from the screens]
 
 ## Interaction states
 
@@ -417,7 +467,7 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 ## Responsive behaviour
 
-[Breakpoint behaviour — what collapses, stacks, or disappears at each breakpoint]
+[Breakpoint table with exact width ranges, specific text scaling (e.g. hero 64px → 40px → 26px), padding changes, and component collapse behavior]
 
 ## Page layout templates
 
@@ -439,14 +489,31 @@ Or "No semantic color groups — single theme system" if not applicable.]
 
 [Hero, content, thumbnail patterns — or "No imagery patterns"]
 
+## Component rules
+
+[Every component as a mini CSS spec block — reference var(--token-name) throughout. Include distinctive/custom components (trust bars, metric cards, carousels, etc.) not just standard buttons/cards/inputs.]
+
+## Agent iteration guide
+
+[7-10 numbered rules specific to this system. Each rule must reference actual values and explain the why.]
+
 ## Quick reference
 
 | Property | Value |
 |----------|-------|
-| Primary color | var(--color-accent-primary) |
-| Border radius | var(--card-border-radius) |
-| Font | ... |
-| Shadow | var(--card-shadow) |
+| Primary CTA color | var(--color-accent-primary) — #xxxxxx |
+| Background | var(--color-surface) — #xxxxxx |
+| Alt background | var(--color-surface-alt) — #xxxxxx |
+| Primary text | var(--color-text-primary) — #xxxxxx |
+| Secondary text | var(--color-text-secondary) — #xxxxxx |
+| Border | var(--color-border) — #xxxxxx |
+| Link color | var(--color-link) — #xxxxxx |
+| Focus color | var(--color-focus) — #xxxxxx |
+| Card shadow | var(--card-shadow) |
+| Border radius (cards) | var(--card-border-radius) |
+| Border radius (buttons) | var(--button-border-radius) |
+| Heading font | ... |
+| Body font | ... |
 | Spacing base | ... |
 
 ---
